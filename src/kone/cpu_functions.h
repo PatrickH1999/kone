@@ -45,7 +45,6 @@
 void cpu_init(CPU *cpu);
 void cpu_reset(CPU *cpu);
 int cpu_boot_file(CPU *cpu, const char *path);
-void cpu_pc_increment(CPU *cpu, const Args *args);
 void cpu_fetch(CPU *cpu, const Args *args);
 void cpu_decode_exec(CPU *cpu, char *msg, size_t msg_size);
 uint8_t cpu_get_flag(const CPU *cpu, uint8_t flag_pos);

@@ -9,6 +9,12 @@
 #define REG_ID_DISP_CHAR 19 // CPU register ID for send char
 #define REG_ID_DISP_SET 18  // CPU register ID for send set bit
 
+// DRP/DCP are uint8_t, and the stack starts below the display block.
+static_assert(DISP_NCOLS >= 1 && DISP_NCOLS <= 256, "DISP_NCOLS out of range");
+static_assert(DISP_NROWS >= 1 && DISP_NROWS <= 256, "DISP_NROWS out of range");
+static_assert(DISP_NCOLS * DISP_NROWS < 65536 - 256,
+              "the display block leaves no room for the stack");
+
 typedef struct {
     uint8_t DM[DISP_NROWS * DISP_NCOLS]; // display memory
     uint8_t DRP;                         // display row pointer

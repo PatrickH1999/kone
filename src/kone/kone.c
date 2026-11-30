@@ -50,9 +50,10 @@ int main(int argc, char *argv[]) {
     pid_t cpu_pid = fork();
     if (cpu_pid == 0) {
         cpu_init(cpu);
+        char *const msg = args.v > 1 ? cpu_msg : NULL; // only -v2 shows it
         while (1) { // a kone program never halts on its own
             cpu_fetch(cpu, &args);
-            cpu_decode_exec(cpu, cpu_msg, CPU_MSG_SIZE);
+            cpu_decode_exec(cpu, msg, CPU_MSG_SIZE);
             if (args.log) print_out(cpu, cpu_msg, display, &args);
         }
         exit(0);

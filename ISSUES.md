@@ -18,15 +18,18 @@ the [wiki](https://github.com/PatrickH1999/kone/wiki) instead.
   down. `kicad/AUDIT.md` estimates the longest path at about 705 ns of the
   1000, and the SRAM's data hold after `WE#` rises at a few gate delays.
 
-- [ ] __Device race:__ cpu, display and keyboard run as three forked processes
-  over one `mmap`ed `CPU` struct with no locking. The `R18` handshake is the
-  only synchronization, and `display_fetch()` reads `R19` and `R18` without it,
-  so a char can in principle be taken twice or missed.
+- [ ] __Torn status reads:__ with `-v1` and up the display process prints
+  `cycle`, `PC` and (`-v2`) `cpu_msg` while the cpu process writes them, with
+  no lock, so a status line can mix two cycles. Cosmetic; the R16-R19
+  handshake itself is ordered by acquire/release.
 
-- [ ] __Dropped keystrokes:__ `keyboard_push_cpu()` overwrites `R17` on every
-  poll whether or not the program acknowledged the last char, so a key pressed
-  while the program is blocked on the display handshake is lost. It shows up in
-  `examples/basic.kasm` as a syntax error on a line that looks right on screen.
+- [ ] __Invalid opcode leaves kone hanging:__ the cpu process exits, but
+  `main()` waits on the display and keyboard, which loop forever; the error
+  went to stderr on the alternate screen and is gone once Ctrl-C restores it.
+
+- [ ] __Orphaned children:__ killing only the parent (`timeout`, `kill PID`)
+  leaves the three forks running, the cpu at 100 %; the klib test target works
+  around it with `pkill -P`.
 
 - [ ] __`basic`: no immediate statements.__ Only `RUN`, `LIST` and `CLEAR` are
   accepted without a line number; `PRINT 2 + 2` at the prompt is a syntax

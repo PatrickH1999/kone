@@ -16,7 +16,7 @@ void keyboard_init() {
 void keyboard_cleanup(const int sig) {
     (void)sig;
     tcsetattr(STDIN_FILENO, TCSANOW, &g_orig_termios);
-    exit(0);
+    _exit(0); // exit() is not async-signal-safe
 }
 
 int keyboard_get_char() {
@@ -25,7 +25,12 @@ int keyboard_get_char() {
     return n == 1 ? char_ : -1;
 }
 
+// Waits until the program has acknowledged the last char (R16 back to 0), so
+// keys typed meanwhile queue in the tty instead of overwriting R17, as the
+// hardware keyboard does. Acquire/release pair with the cpu's LDR/STR.
 void keyboard_push_cpu(CPU *cpu) {
+    if (__atomic_load_n(&cpu->R[REG_ID_KEYBOARD_SET], __ATOMIC_ACQUIRE) != 0)
+        return;
     int char_ = keyboard_get_char();
     if (char_ != -1) {
         if (char_ == 13) {
@@ -37,6 +42,6 @@ void keyboard_push_cpu(CPU *cpu) {
         } else {
             cpu->R[REG_ID_KEYBOARD_CHAR] = ' ';
         }
-        cpu->R[REG_ID_KEYBOARD_SET] = 1;
+        __atomic_store_n(&cpu->R[REG_ID_KEYBOARD_SET], 1, __ATOMIC_RELEASE);
     }
 }

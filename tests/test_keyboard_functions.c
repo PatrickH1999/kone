@@ -33,7 +33,7 @@ static void feed_stdin_empty() {
 int main() {
     stdin_backup = dup(STDIN_FILENO);
 
-    TEST_MODULE_BEGIN("keyboard_functions", 8);
+    TEST_MODULE_BEGIN("keyboard_functions", 9);
     RUN_TEST(test_keyboard_get_char_reads_available_byte);
     RUN_TEST(test_keyboard_get_char_returns_neg1_when_no_input);
     RUN_TEST(test_keyboard_push_cpu_sets_char_in_range);
@@ -42,7 +42,8 @@ int main() {
     RUN_TEST(test_keyboard_push_cpu_passes_enter_through);
     RUN_TEST(test_keyboard_push_cpu_normalizes_cr_to_enter);
     RUN_TEST(test_keyboard_push_cpu_no_input_leaves_registers_unset);
-    TEST_MODULE_END("keyboard_functions", 8);
+    RUN_TEST(test_keyboard_push_cpu_waits_for_acknowledge);
+    TEST_MODULE_END("keyboard_functions", 9);
 
     dup2(stdin_backup, STDIN_FILENO);
     close(stdin_backup);
@@ -105,4 +106,17 @@ void test_keyboard_push_cpu_no_input_leaves_registers_unset() {
     keyboard_push_cpu(&cpu);
     assert(cpu.R[REG_ID_KEYBOARD_CHAR] == 0);
     assert(cpu.R[REG_ID_KEYBOARD_SET] == 0);
+}
+
+void test_keyboard_push_cpu_waits_for_acknowledge() {
+    setup();
+    cpu.R[REG_ID_KEYBOARD_CHAR] = 'A';
+    cpu.R[REG_ID_KEYBOARD_SET] = 1; // not yet acknowledged
+    feed_stdin_byte('B');
+    keyboard_push_cpu(&cpu);
+    assert(cpu.R[REG_ID_KEYBOARD_CHAR] == 'A');
+    cpu.R[REG_ID_KEYBOARD_SET] = 0; // the program acknowledges
+    keyboard_push_cpu(&cpu);
+    assert(cpu.R[REG_ID_KEYBOARD_CHAR] == 'B');
+    assert(cpu.R[REG_ID_KEYBOARD_SET] == 1);
 }

@@ -8,17 +8,18 @@ void display_reset(Display *display) {
 }
 
 void display_print(const Display *display) {
+    // One fwrite per frame: with -l this runs every cycle.
+    char frame[DISP_NROWS * (DISP_NCOLS + 1)];
+    char *p = frame;
     for (int i = 0; i < DISP_NROWS; i++) {
         for (int j = 0; j < DISP_NCOLS; j++) {
             const uint8_t char_ = display->DM[i * DISP_NCOLS + j];
-            if (DISP_ASCII_LO <= char_ && char_ <= DISP_ASCII_HI) {
-                printf("%c", char_);
-            } else {
-                printf(" ");
-            }
+            *p++ = (DISP_ASCII_LO <= char_ && char_ <= DISP_ASCII_HI) ? char_
+                                                                      : ' ';
         }
-        printf("\n");
+        *p++ = '\n';
     }
+    fwrite(frame, 1, sizeof(frame), stdout);
 }
 
 void display_push_char(Display *display, const char char_) {
@@ -54,10 +55,12 @@ void display_push_char(Display *display, const char char_) {
     }
 }
 
+// Acquire/release pair with the cpu's STR/LDR, so R19 is read after the set
+// bit and before the clear that lets the program write the next char.
 void display_fetch(CPU *cpu, Display *display) {
-    if (cpu->R[REG_ID_DISP_SET] != 0) {
+    if (__atomic_load_n(&cpu->R[REG_ID_DISP_SET], __ATOMIC_ACQUIRE) != 0) {
         const char char_ = cpu->R[REG_ID_DISP_CHAR];
         display_push_char(display, char_);
-        cpu->R[REG_ID_DISP_SET] = 0;
+        __atomic_store_n(&cpu->R[REG_ID_DISP_SET], 0, __ATOMIC_RELEASE);
     }
 }

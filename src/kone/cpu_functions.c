@@ -1,6 +1,7 @@
 #include "cpu_functions.h"
 
 #include <assert.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -61,50 +62,32 @@ int cpu_boot_file(CPU *cpu, const char *path) {
     return 0;
 }
 
-void cpu_pc_increment(CPU *cpu, const Args *args) {
-    if (args->cycle_sleep != 0) sleep_ns((long)args->cycle_sleep * 1000L);
-
+// Reads the opcode and its 0-2 argument bytes into IR, one cycle per byte.
+// PC is converted once and written back once; uint16_t wraps 0xFFFF to 0.
+void cpu_fetch(CPU *cpu, const Args *args) {
     uint16_t PC16;
     addr_convert_8_to_16(&PC16, *cpu->PC);
 
-    cpu->cycle++;
-    if (PC16 < (MEM_SIZE - 1))
-        PC16++;
-    else
-        PC16 = 0;
+    const int opcode_flag_pos = get_pos_first_1_in_byte(cpu->M[PC16]);
+    const int n = opcode_flag_pos == OC_FLAG_POS_M   ? 3
+                  : opcode_flag_pos >= OC_FLAG_POS_V ? 2
+                                                     : 1;
+    for (int i = 0; i < n; i++) {
+        if (args->cycle_sleep != 0) sleep_ns((long)args->cycle_sleep * 1000L);
+        *cpu->IR[i] = cpu->M[PC16++];
+        cpu->cycle++;
+    }
 
     addr_convert_16_to_8(*cpu->PC, PC16);
 }
 
-void cpu_fetch(CPU *cpu, const Args *args) {
-    uint16_t PC16;
-
-    addr_convert_8_to_16(&PC16, *cpu->PC);
-    *cpu->IR[0] = cpu->M[PC16];
-    cpu_pc_increment(cpu, args);
-
-    const uint8_t opcode = cpu->M[PC16];
-    const int opcode_flag_pos = get_pos_first_1_in_byte(opcode);
-
-    if (opcode_flag_pos == OC_FLAG_POS_R || opcode_flag_pos == OC_FLAG_POS_I ||
-        opcode_flag_pos == OC_FLAG_POS_M || opcode_flag_pos == OC_FLAG_POS_V) {
-        addr_convert_8_to_16(&PC16, *cpu->PC);
-        *cpu->IR[1] = cpu->M[PC16];
-        cpu_pc_increment(cpu, args);
-    }
-    if (opcode_flag_pos == OC_FLAG_POS_M) {
-        addr_convert_8_to_16(&PC16, *cpu->PC);
-        *cpu->IR[2] = cpu->M[PC16];
-        cpu_pc_increment(cpu, args);
-    }
-}
-
+// msg may be NULL: the text is only shown from -v2 up.
 void cpu_decode_exec(CPU *cpu, char *msg, const size_t msg_size) {
     uint8_t opcode = *cpu->IR[0];
     const int opcode_flag_pos = get_pos_first_1_in_byte(opcode);
     if (opcode_flag_pos == OC_FLAG_POS_R) opcode = opcode & 0b11110000;
 
-    msg[0] = '\0';
+    if (msg) msg[0] = '\0';
     switch (opcode) {
     case NOP:
         break;
@@ -202,7 +185,7 @@ void cpu_print_count(const CPU *cpu) {
     const uint8_t PC8[2] = {*(cpu->PC[0]), *(cpu->PC[1])};
     uint16_t PC16;
     addr_convert_8_to_16(&PC16, PC8);
-    printf("\n\n[ %d : %d ]\n", cpu->cycle, PC16);
+    printf("\n\n[ %" PRIu32 " : %u ]\n", cpu->cycle, PC16);
 }
 
 void cpu_print_state(const CPU *cpu) {
