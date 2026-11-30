@@ -28,15 +28,16 @@ bin/kasm -D DISP_NCOLS=20 -D DISP_NROWS=4 -i examples/calculator_int32.kasm -o b
 - __src__: source code
     - __kone__: the virtual machine
     - __kasm__: the assembler
-- __tests__: unit tests of the virtual machine, the assembler and `klib`
+- __tests__: unit tests of the virtual machine, the assembler and `klib`, and REPL sessions of the python example
 - __tools__: development tools
 
 ## Make targets
 `make` also builds the __kasm__ assembler and every example. Other useful targets are:
- - `make test`: run the whole test suite, i.e. the three groups below one after the other (a failing group does not keep the others from running)
+ - `make test`: run the whole test suite, i.e. the four groups below one after the other (a failing group does not keep the others from running)
  - `make test-kone`: run only the C unit tests of the virtual machine
  - `make test-kasm`: run only the C unit test of the assembler
  - `make test-klib`: run only the `klib` tests, kasm programs run on the vm
+ - `make test-python`: run only the python example's tests, sessions typed into its REPL and compared with the screen they end on
  - `make debug`: delete `bin/` and `obj/`, then build with debugging symbols and no optimization
  - `make clean`: delete everything the build generates -- `bin/`, `obj/`, the Logisim circuits, the KiCad boards and ROM images, the Python and ruff caches -- and the installed `kone` and `kasm`
  - `make kasm`: build only the assembler

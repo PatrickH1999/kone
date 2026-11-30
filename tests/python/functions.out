@@ -1,0 +1,10 @@
+Python on kone
+>>> def fib(n):
+...     if n < 2:
+...         return n
+...     return fib(n - 1) + fib(n - 2)
+...
+>>> print(fib(12), 7 // 2, -7 % 3, 2 **
+10)
+144 3 2 1024
+>>>

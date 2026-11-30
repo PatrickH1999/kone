@@ -46,7 +46,10 @@ KASM_SRCS := $(wildcard $(KASM_DIR)/*.c) $(wildcard $(KASM_DIR)/*.h)
 KASM_OBJS := obj/assembler.o obj/isa.o obj/symtab.o
 KASM_TEST_BIN := bin/test_kasm
 
-TEST_GROUPS := test-kone test-kasm test-klib
+# Typed into the python example, each case's display is compared with its .out.
+PYTHON_TEST_CASES := $(wildcard tests/python/*.in)
+
+TEST_GROUPS := test-kone test-kasm test-klib test-python
 
 include tools/test.mk
 
@@ -236,6 +239,29 @@ test-klib: $(KLIB_TEST_BINS) $(TARGET)
 	done; \
 	printf "\n"; \
 	group=klib; \
+	$(TEST_SUMMARY)
+
+# A case takes as long as typing it at 20 keys a second, so a few seconds each.
+test-python: bin/python.bin $(TARGET)
+	@$(TEST_COLORS); \
+	trap 'pkill -f "$(TARGET) -b bin/python[.]bin" > /dev/null 2>&1' \
+		INT TERM HUP; \
+	passed=0; failed=0; \
+	printf "\n"; \
+	for c in $(PYTHON_TEST_CASES); do \
+		name=$$(basename $$c .in); \
+		if d=$$(tests/python/run.sh ./$(TARGET) bin/python.bin $$c | \
+				diff -u tests/python/$$name.out -); then \
+			printf "$$dgrn[ PASS ] $${rst}$${wht}python_%s$${rst}\n" "$$name"; \
+			passed=$$((passed + 1)); \
+		else \
+			printf "$$dred[ FAIL ] $${rst}$${wht}python_%s$${rst}\n" "$$name"; \
+			printf '%s\n' "$$d"; \
+			failed=$$((failed + 1)); \
+		fi; \
+	done; \
+	printf "\n"; \
+	group=python; \
 	$(TEST_SUMMARY)
 
 test-kone: $(TEST_BINS)

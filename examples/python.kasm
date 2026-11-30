@@ -21,7 +21,7 @@
 //
 // The memory this program owns, above the klib scratch klib/io/disp.kasm maps:
 //     0x8100 - 0x8150 the line being typed, null terminated
-//     0x8200 - 0x826F the compiler and the machine, see below
+//     0x8200 - 0x828F the compiler and the machine, see below
 //     0x8300 - 0x83FF the value stack, 63 values of 4 bytes
 //     0x8400 - 0x85FF the block stack, 32 blocks of 16 bytes
 //     0x8600 - 0x89FF the global names, 64 of 16 bytes, null terminated
@@ -33,8 +33,9 @@
 //     0x8E00 - 0x8E7F the names it declared 'global', 8
 //     0x8F00 - 0x9FFF the call frames: return address, the caller's frame,
 //                     then 4 bytes per local
-//     0xA000 - 0xEFFF the bytecode: the kept 'def's from 0xA000 up, then the
+//     0xA000 - 0xDFFF the bytecode: the kept 'def's from 0xA000 up, then the
 //                     statement being compiled and run
+//     0xE000 - 0xEFFF the heap, 16 slots of 256 bytes, one per list or dict
 //
 // The state, a byte each where no range is given:
 //     0x8200          CUR, the char being lexed
@@ -69,9 +70,18 @@
 //     0x8248 - 0x824F the machine's temporaries
 //     0x8250 - 0x825F float temporaries, and the number being lexed
 //     0x8260 - 0x826F a name kept while the token behind it is lexed
+//     0x8270          the depth of the list or dict being printed
+//     0x8271 - 0x8272 CP right behind the last GETITEM, for 'a[i] = x'
+//     0x8274 - 0x8276 a list or dict: its page, its type and its length
+//     0x8278 - 0x827B an index or key; range()'s counter
+//     0x827C - 0x827F the value to store
+//     0x8280 - 0x8281 the heap's temporaries
+//     0x8282 - 0x8283 where 'py__gc__scan' stops
+//     0x8284 - 0x8287 an index as an int32
+//     0x8288 - 0x828F range()'s step and limit
 //
 // Tokens: 0 the end of the line, 1 a number, 2 a name, 3 a string, an
-// operator char as itself, 128 '**', 129 '//', 130 '==', 131 '!=', 132 '<=',
+// operator char (brackets, braces and '.' too) as itself, 128 '**', 129 '//', 130 '==', 131 '!=', 132 '<=',
 // 133 '>=', 134 '+=', 135 '-=', 136 '*=', 137 '/=', and the keywords from 160
 // on: if, elif, else, while, for, in, def, return, break, continue, pass, and,
 // or, not, True, False, None, global.
@@ -86,17 +96,27 @@
 //     25 JNZK a16     26 POP          27 CALL f n     28 RET
 //     29 INT          30 INPUT        31 PRINTV       32 PRINTS n chars
 //     33 PRINTSP      34 PRINTNL      35 PRINTBLANK   36 ECHO
-//     37 HALT         38 FORTEST
+//     37 HALT         38 FORTEST      39 NEWLIST      40 NEWDICT
+//     41 APPEND       42 GETITEM      43 SETITEM      44 LEN
+//     46 RANGE n      47 ITER
 // JZ pops the value it tests, JZK and JNZK leave it for 'and' and 'or'.
 // FORTEST takes i, stop and step and leaves 1 while the loop goes on.
+// APPEND takes a list and a value, GETITEM a list or dict and an index or
+// key, SETITEM those and a value; APPEND and SETITEM leave the list or dict
+// on the stack. RANGE takes n = 1 to 3 arguments as range() does and leaves
+// a list. ITER is GETITEM, but yields a dict's key at an index, for 'for'.
 //
 // A block is 16 bytes: 0 its kind (1 if, 2 else, 3 while, 4 for, 5 def), 1 the
 // indentation of its header, 2 that of its body, 4 - 5 the pending JZ, 6 - 7
 // the JMPs to its end, chained through their operands, 8 - 9 where 'continue'
 // goes.
 //
-// Every value is a float32. None is 0xFFFFFFFF; a name not assigned yet holds
-// 0xFFFFFFFE.
+// A value is a float32 unless its top byte is 0xFF and the next one has its
+// top bit set, which no number but a NaN has. Then the next byte tells:
+// 0xFF None (0xFFFFFFFF; a name not assigned yet holds 0xFFFFFFFE), 0x81 a
+// list or dict, whose page the low two bytes hold, and 0x80 or 0xA0 - 0xFE a
+// string of up to 3 chars, 0x80 or'd into the first, then the second and the
+// third, 0 past the end. Longer strings are only printed, never values.
 
     JMP main
 
@@ -152,6 +172,16 @@ py__init:
     LDI 0xA0
     STM 0x8221
     STM 0x8223
+    LDI 0
+    STM 0x8270
+    STR 12
+    STR 14
+    LDI 0xE0
+    STR 13
+py__init__heap:
+    CLL mem_poke    // every slot free
+    CLL py__gc__page
+    JA1 py__init__heap
     CLL py__say
     LDI 80          // 'P'
     LDI 121         // 'y'
@@ -380,6 +410,24 @@ py__e_zerodiv:
     LDI 105         // 'i'
     LDI 111         // 'o'
     LDI 110         // 'n'
+    JMP py__e_error
+
+py__e_index:
+    CLL py__errrow
+    CLL py__say
+    LDI 73          // 'I'
+    LDI 110         // 'n'
+    LDI 100         // 'd'
+    LDI 101         // 'e'
+    LDI 120         // 'x'
+    JMP py__e_error
+
+py__e_key:
+    CLL py__errrow
+    CLL py__say
+    LDI 75          // 'K'
+    LDI 101         // 'e'
+    LDI 121         // 'y'
     JMP py__e_error
 
 py__e_recursion:
@@ -935,7 +983,7 @@ py__emit:
     STM 0x8220
     LDR 13
     STM 0x8221
-    LDI 16          // 256 - 0xF0 -> the code area is full
+    LDI 32          // 256 - 0xE0 -> the code area is full
     ADD 13
     JA0 py__e_memory
     RET
@@ -1421,7 +1469,7 @@ py__lex__token:
     JA1 py__lex__num
     LDI 210         // 256 - '.'
     ADD 0
-    JA0 py__lex__num
+    JA0 py__lex__dot
     CLL py__isalpha
     JA1 py__lex__word
     LDI 222         // 256 - '"'
@@ -1469,7 +1517,34 @@ py__lex__token:
     LDI 198         // 256 - ':'
     ADD 0
     JA0 py__lex__single
+    LDI 165         // 256 - '['
+    ADD 0
+    JA0 py__lex__single
+    LDI 163         // 256 - ']'
+    ADD 0
+    JA0 py__lex__single
+    LDI 133         // 256 - '{'
+    ADD 0
+    JA0 py__lex__single
+    LDI 131         // 256 - '}'
+    ADD 0
+    JA0 py__lex__single
     JMP py__e_syntax
+
+// py__lex__dot: a '.' with a digit behind it starts a number, any other one
+// is the token for a method
+py__lex__dot:
+    LDM 0x8201
+    STR 12
+    LDI 0x81
+    STR 13
+    CLL mem_peek
+    STR 0
+    CLL py__isdigit
+    JA1 py__lex__num
+    LDI 46          // '.'
+    STR 0
+    JMP py__lex__single
 
 py__lex__end:
     LDI 0
@@ -2298,6 +2373,7 @@ py__s_loop_push:
 //     next:  i + step -> i
 //     test:  FORTEST i limit step, JZ out
 //         i -> <name>, body, JMP next
+// Any other expression behind 'in' is a list or a dict, see 'py__s_for__in'
 py__s_for:
     CLL py__lex
     CLL py__isname
@@ -2309,14 +2385,18 @@ py__s_for:
     CLL py__lex
     LDI 165         // 'in'
     CLL py__expect
-    CLL py__isname
+    LDM 0x8203
+    STR 0
+    LDI 254         // 256 - 2 -> a name
+    ADD 0
+    JA1 py__s_for__in
     CLL py__is
     LDI 114         // 'r'
     LDI 97          // 'a'
     LDI 110         // 'n'
     LDI 103         // 'g'
     LDI 101         // 'e'
-    JA0 py__e_syntax
+    JA0 py__s_for__in
     CLL py__lex
     LDI 40          // '('
     CLL py__expect
@@ -2442,6 +2522,84 @@ py__s_for__store:
 py__s_for__load:
     CLL py__s_for__name
     JMP py__emit_load
+
+// py__s_for__in: 'for <name> in <list or dict>'. The list and the index live
+// in hidden variables 1 and 0; the length is taken anew each round, so the
+// loop sees what the body appends
+//         <expr> -> list, 0 -> i
+//         JMP test
+//     next:  i + 1 -> i
+//     test:  i < len(list), JZ out
+//         ITER list i -> <name>, body, JMP next
+py__s_for__in:
+    CLL py__expr
+    LDI 1
+    CLL py__s_for__store
+    CLL py__emit_zero
+    LDI 0
+    CLL py__s_for__store
+    CLL py__colon
+    LDI 0
+    STR 0
+    STR 1
+    LDI 22          // JMP
+    CLL py__emit_jump
+    LDR 0
+    STM 0x8238
+    LDR 1
+    STM 0x8239
+    CLL py__here
+    LDR 0
+    STM 0x823A
+    LDR 1
+    STM 0x823B
+    LDI 0
+    CLL py__s_for__load
+    CLL py__emit_one
+    LDI 6           // ADD
+    CLL py__emit
+    LDI 0
+    CLL py__s_for__store
+    LDM 0x8238
+    STR 0
+    LDM 0x8239
+    STR 1
+    CLL py__patch
+    LDI 0
+    CLL py__s_for__load
+    LDI 1
+    CLL py__s_for__load
+    LDI 44          // LEN
+    CLL py__emit
+    LDI 15          // LT
+    CLL py__emit
+    LDI 0
+    STR 0
+    STR 1
+    LDI 23          // JZ
+    CLL py__emit_jump
+    LDR 0
+    STM 0x8238
+    LDR 1
+    STM 0x8239
+    LDI 1
+    CLL py__s_for__load
+    LDI 0
+    CLL py__s_for__load
+    LDI 47          // ITER
+    CLL py__emit
+    LDM 0x823C
+    STM 0x8236
+    LDM 0x823D
+    STM 0x8237
+    CLL py__emit_store
+    LDM 0x8231
+    STR 0
+    LDI 1
+    ADD 0
+    STM 0x8231
+    LDI 4
+    JMP py__s_loop_push
 
 // py__s_def: 'def <name>(<params>):' at the prompt's level only. The body is
 // compiled where the kept code ends and stays there once the block closes
@@ -2683,15 +2841,54 @@ py__s_aug:
     JMP py__emit_store
 
 // py__s_expr: an expression on its own. At the prompt its value is echoed
-// unless it is None, inside a block it is dropped
+// unless it is None, inside a block it is dropped. An '=' behind it makes it
+// the target of an item assignment
 py__s_expr:
+    LDI 0
+    STM 0x8271
+    STM 0x8272
     CLL py__expr
+    LDM 0x8203
+    STR 0
+    LDI 195         // 256 - '='
+    ADD 0
+    JA0 py__s_setitem
     CLL py__end
     LDM 0x8228
     JA1 py__s_expr__drop
     LDI 36          // ECHO
     JMP py__emit
 py__s_expr__drop:
+    LDI 26          // POP
+    JMP py__emit
+
+// py__s_setitem: 'a[i] = x'. The target has to end in the GETITEM of a
+// subscript, which is taken back and becomes a SETITEM behind the value
+py__s_setitem:
+    LDM 0x8220
+    STR 12
+    LDM 0x8271
+    XOR 12
+    STR 0
+    LDM 0x8221
+    STR 13
+    LDM 0x8272
+    XOR 13
+    ORR 0
+    JA1 py__e_syntax // not a subscript
+    LDI 255
+    ADD 12
+    STM 0x8220
+    JC1 py__s_setitem__value
+    LDI 255
+    ADD 13
+    STM 0x8221
+py__s_setitem__value:
+    CLL py__lex
+    CLL py__expr
+    CLL py__end
+    LDI 43          // SETITEM
+    CLL py__emit
     LDI 26          // POP
     JMP py__emit
 
@@ -2910,6 +3107,7 @@ py__unary__neg:
 // on its right, and it groups to the right
 py__power:
     CLL py__primary
+    CLL py__postfix
     LDM 0x8203
     STR 0
     LDI 128         // 256 - 128 -> '**'
@@ -2934,6 +3132,15 @@ py__primary:
     LDI 216         // 256 - '('
     ADD 0
     JA0 py__primary__paren
+    LDI 165         // 256 - '['
+    ADD 0
+    JA0 py__primary__list
+    LDI 133         // 256 - '{'
+    ADD 0
+    JA0 py__primary__dict
+    LDI 253         // 256 - 3 -> a string
+    ADD 0
+    JA0 py__primary__str
     LDI 82          // 256 - 174 -> 'True'
     ADD 0
     JA0 py__primary__true
@@ -2967,6 +3174,144 @@ py__primary__paren:
     CLL py__expr
     LDI 41          // ')'
     JMP py__expect
+
+// py__primary__list: '[a, b, ...]', a NEWLIST and an APPEND per value
+py__primary__list:
+    LDI 39          // NEWLIST
+    CLL py__emit
+    CLL py__lex
+    LDM 0x8203
+    STR 0
+    LDI 163         // 256 - ']'
+    ADD 0
+    JA0 py__lex
+py__primary__list__item:
+    CLL py__expr
+    LDI 41          // APPEND
+    CLL py__emit
+    LDM 0x8203
+    STR 0
+    LDI 163         // 256 - ']'
+    ADD 0
+    JA0 py__lex
+    LDI 44          // ','
+    CLL py__expect
+    JMP py__primary__list__item
+
+// py__primary__dict: '{k: v, ...}', a NEWDICT and a SETITEM per pair
+py__primary__dict:
+    LDI 40          // NEWDICT
+    CLL py__emit
+    CLL py__lex
+    LDM 0x8203
+    STR 0
+    LDI 131         // 256 - '}'
+    ADD 0
+    JA0 py__lex
+py__primary__dict__item:
+    CLL py__expr
+    LDI 58          // ':'
+    CLL py__expect
+    CLL py__expr
+    LDI 43          // SETITEM
+    CLL py__emit
+    LDM 0x8203
+    STR 0
+    LDI 131         // 256 - '}'
+    ADD 0
+    JA0 py__lex
+    LDI 44          // ','
+    CLL py__expect
+    JMP py__primary__dict__item
+
+// py__primary__str: a string of up to 3 chars as a value
+py__primary__str:
+    LDM 0x8209
+    STR 0
+    LDI 252         // 256 - 4 -> too long for a value
+    ADD 0
+    JC1 py__e_value
+    LDI 0
+    STR 8
+    STR 9
+    LDI 0x80
+    STR 10
+    LDI 0xFF
+    STR 11
+    LDM 0x8208
+    STR 12
+    LDI 0x81
+    STR 13
+    LDR 0
+    JA0 py__primary__str__emit
+    CLL mem_peek
+    ORR 10
+    STR 10
+    CLL py__inc
+    LDI 255
+    ADD 0
+    STR 0
+    JA0 py__primary__str__emit
+    CLL mem_peek
+    STR 9
+    CLL py__inc
+    LDI 255
+    ADD 0
+    JA0 py__primary__str__emit
+    CLL mem_peek
+    STR 8
+py__primary__str__emit:
+    CLL py__emit_const
+    JMP py__lex
+
+// py__postfix: '[i]' and '.append(x)' behind a primary, as many as there
+// are. A subscript leaves CP behind its GETITEM in 0x8271 / 0x8272, and
+// append() is None like in Python
+py__postfix:
+    LDM 0x8203
+    STR 0
+    LDI 165         // 256 - '['
+    ADD 0
+    JA0 py__postfix__index
+    LDI 210         // 256 - '.'
+    ADD 0
+    JA0 py__postfix__method
+    RET
+py__postfix__index:
+    CLL py__lex
+    CLL py__expr
+    LDI 93          // ']'
+    CLL py__expect
+    LDI 42          // GETITEM
+    CLL py__emit
+    LDM 0x8220
+    STM 0x8271
+    LDM 0x8221
+    STM 0x8272
+    JMP py__postfix
+py__postfix__method:
+    CLL py__lex
+    CLL py__isname
+    CLL py__is
+    LDI 97          // 'a'
+    LDI 112         // 'p'
+    LDI 112         // 'p'
+    LDI 101         // 'e'
+    LDI 110         // 'n'
+    LDI 100         // 'd'
+    JA0 py__e_syntax
+    CLL py__lex
+    LDI 40          // '('
+    CLL py__expect
+    CLL py__expr
+    LDI 41          // ')'
+    CLL py__expect
+    LDI 41          // APPEND
+    CLL py__emit
+    LDI 26          // POP
+    CLL py__emit
+    CLL py__emit_none
+    JMP py__postfix
 
 // py__primary__name: the token behind a name tells a call from a variable, and
 // lexing it may overwrite the word, so the name waits at 0x8260 meanwhile
@@ -3036,6 +3381,18 @@ py__call:
     LDI 97          // 'a'
     LDI 116         // 't'
     JA1 py__call_float
+    CLL py__is
+    LDI 108         // 'l'
+    LDI 101         // 'e'
+    LDI 110         // 'n'
+    JA1 py__call_len
+    CLL py__is
+    LDI 114         // 'r'
+    LDI 97          // 'a'
+    LDI 110         // 'n'
+    LDI 103         // 'g'
+    LDI 101         // 'e'
+    JA1 py__call_range
     CLL py__func
     PSH             // the function
     LDI 0
@@ -3138,8 +3495,11 @@ py__call_abs:
 py__call_int:
     LDI 29          // INT
     JMP py__call_one
+py__call_len:
+    LDI 44          // LEN
+    JMP py__call_one
 py__call_float:
-    LDI 0           // every value is a float already
+    LDI 0           // a number is a float already
 // py__call_one: a builtin of one argument, whose opcode A follows it
 py__call_one:
     PSH
@@ -3152,6 +3512,39 @@ py__call_one:
     JMP py__emit
 py__call_one__done:
     RET
+
+// py__call_range: range() of 1 to 3 arguments as a list; 'for' takes its
+// range() apart instead, so a loop needs no list
+py__call_range:
+    LDI 1
+    PSH             // the arguments
+    CLL py__lex
+py__call_range__arg:
+    CLL py__expr
+    LDM 0x8203
+    STR 0
+    LDI 215         // 256 - ')'
+    ADD 0
+    JA0 py__call_range__emit
+    LDI 44          // ','
+    CLL py__expect
+    POP
+    STR 0
+    LDI 1
+    ADD 0
+    PSH
+    JMP py__call_range__arg
+py__call_range__emit:
+    POP
+    STR 0
+    LDI 252         // 256 - 4 -> too many
+    ADD 0
+    JC1 py__e_type
+    LDI 46          // RANGE
+    CLL py__emit
+    LDR 0
+    CLL py__emit
+    JMP py__lex
 
 // py__emit_str: a PRINTS of the string token
 py__emit_str:
@@ -3195,6 +3588,8 @@ py__run:
     STM 0x8244
     LDI 0x8F
     STM 0x8245
+    LDI 0
+    STM 0x8270
 // py__exec: one instruction; the commonest opcodes are tested first
 py__exec:
     CLL py__fetch
@@ -3310,6 +3705,30 @@ py__exec:
     LDI 220         // ECHO
     ADD 0
     JA0 py__x_echo
+    LDI 214         // GETITEM
+    ADD 0
+    JA0 py__x_getitem
+    LDI 213         // SETITEM
+    ADD 0
+    JA0 py__x_setitem
+    LDI 215         // APPEND
+    ADD 0
+    JA0 py__x_append
+    LDI 217         // NEWLIST
+    ADD 0
+    JA0 py__x_newlist
+    LDI 216         // NEWDICT
+    ADD 0
+    JA0 py__x_newdict
+    LDI 212         // LEN
+    ADD 0
+    JA0 py__x_len
+    LDI 210         // RANGE
+    ADD 0
+    JA0 py__x_range
+    LDI 209         // ITER
+    ADD 0
+    JA0 py__x_iter
     RET             // HALT
 
 // py__fetch: the byte at PC, which steps past it
@@ -3797,11 +4216,16 @@ py__x_int:
     CLL py__trunc
     JMP py__x_push
 
-// py__truthy: 1 in the accumulator unless R0 - R3 is a zero or None
-//     clobbers: R12
+// py__truthy: 1 in the accumulator unless R0 - R3 is a zero, None, an empty
+// string or an empty list or dict
+//     clobbers: R12, R13
 py__truthy:
     CLL py__isnone
     JA1 py__truthy__no
+    CLL py__isptr
+    JA1 py__truthy__cont
+    CLL py__isstr
+    JA1 py__truthy__str
     LDI 0x7F
     STR 12
     LDR 3
@@ -3814,6 +4238,21 @@ py__truthy:
     RET
 py__truthy__no:
     LDI 0
+    RET
+py__truthy__str:
+    LDI 0x7F        // the first char, 0 for the empty string
+    AND 2
+    JA0 py__truthy__no
+    LDI 1
+    RET
+py__truthy__cont:
+    LDI 2           // the length
+    STR 12
+    LDR 1
+    STR 13
+    CLL mem_peek
+    JA0 py__truthy__no
+    LDI 1
     RET
 
 // py__isnone: 1 in the accumulator when R0 - R3 is None
@@ -4056,9 +4495,14 @@ py__x_printv:
     CLL py__puts
     JMP py__exec
 
-// py__puts: prints R0 - R3, None as such
+// py__puts: prints R0 - R3 as print() does: None as such, a string without
+// its quotes, a list or a dict with its values as 'py__repr' prints them
 //     clobbers: R0 - R15
 py__puts:
+    CLL py__isptr
+    JA1 py__puts_cont
+    CLL py__isstr
+    JA1 py__puts_str
     CLL py__isnone
     JA0 float32_puts
     CLL py__say
@@ -4099,7 +4543,7 @@ py__x_echo:
     CLL py__pop
     CLL py__isnone
     JA1 py__exec
-    CLL float32_puts
+    CLL py__repr
     JMP py__x_printnl
 
 // py__x_fortest: 1 while i is short of the limit in the step's direction; a
@@ -4135,3 +4579,888 @@ py__x_fortest__down:
     ADD 0
     JA0 py__x_true
     JMP py__x_false
+
+// py__isptr: 1 in the accumulator when R0 - R3 points at a list or a dict
+py__isptr:
+    LDI 1           // 256 - 0xFF
+    ADD 3
+    JA1 py__isptr__no
+    LDI 127         // 256 - 0x81
+    ADD 2
+    JA1 py__isptr__no
+    LDI 1
+    RET
+py__isptr__no:
+    LDI 0
+    RET
+
+// py__isstr: 1 in the accumulator when R0 - R3 is a string: 0xFF, then 0x80
+// with the first char's bits, then the second and the third char, 0 past the
+// end. A char is 32 - 126, so the second byte is 0x80 or 0xA0 - 0xFE
+py__isstr:
+    LDI 1           // 256 - 0xFF
+    ADD 3
+    JA1 py__isptr__no
+    LDI 128         // 256 - 0x80 -> the empty string
+    ADD 2
+    JA0 py__isstr__yes
+    LDI 96          // 256 - 0xA0
+    ADD 2
+    JC0 py__isptr__no
+    LDI 1           // 256 - 0xFF -> None
+    ADD 2
+    JA0 py__isptr__no
+py__isstr__yes:
+    LDI 1
+    RET
+
+// py__repr: as 'py__puts', but a string in quotes
+//     clobbers: R0 - R15
+py__repr:
+    CLL py__isstr
+    JA0 py__puts
+    LDI 39          // a quote
+    CLL disp_putc
+    CLL py__puts_str
+    LDI 39
+    JMP disp_putc
+
+// py__puts_str: the chars of the string in R0 - R3
+//     clobbers: R13
+py__puts_str:
+    LDI 0x7F
+    AND 2
+    JA0 py__puts_str__done
+    CLL disp_putc
+    LDR 1
+    JA0 py__puts_str__done
+    CLL disp_putc
+    LDR 0
+    JA0 py__puts_str__done
+    CLL disp_putc
+py__puts_str__done:
+    RET
+
+// py__puts_cont: '[' and ']' or '{' and '}' around the values of the list or
+// dict R0 - R3 points at, a dict's as 'key: value'. Eight levels deep it
+// prints '...' instead, which also ends a list that holds itself. What the
+// loop needs waits on the CPU stack, since a value may be a list again
+//     clobbers: R0 - R15
+py__puts_cont:
+    LDM 0x8270
+    STR 4
+    LDI 248         // 256 - 8 levels
+    ADD 4
+    JC1 py__puts_cont__deep
+    LDI 1
+    ADD 4
+    STM 0x8270
+    CLL py__cont
+    LDM 0x8274
+    PSH             // the page
+    LDM 0x8275
+    PSH             // the type
+    LDM 0x8276
+    STR 0
+    LDM 0x8275
+    JA0 py__puts_cont__list
+    LDR 0
+    BSL
+    STR 0           // a key and a value per pair
+    LDI 123         // '{'
+    JMP py__puts_cont__open
+py__puts_cont__list:
+    LDI 91          // '['
+py__puts_cont__open:
+    CLL disp_putc
+    LDR 0
+    PSH             // the values
+    LDI 0
+    PSH             // the next one
+py__puts_cont__loop:
+    POP
+    STR 4
+    POP
+    STR 5
+    POP
+    STR 6
+    POP
+    STR 7
+    LDR 4
+    XOR 5
+    JA0 py__puts_cont__close
+    LDR 4
+    JA0 py__puts_cont__value
+    LDI 44          // ', ' between two values
+    STR 8
+    LDR 6
+    JA0 py__puts_cont__sep
+    LDI 1
+    AND 4
+    JA0 py__puts_cont__sep
+    LDI 58          // ': ' between a key and its value
+    STR 8
+py__puts_cont__sep:
+    LDR 8
+    CLL disp_putc
+    LDI 32
+    CLL disp_putc
+py__puts_cont__value:
+    LDR 7
+    STM 0x8274
+    LDR 4
+    CLL py__x_cell
+    CLL py__rd32
+    LDR 7
+    PSH
+    LDR 6
+    PSH
+    LDR 5
+    PSH
+    LDI 1
+    ADD 4
+    PSH
+    CLL py__r8_r0
+    CLL py__repr
+    JMP py__puts_cont__loop
+py__puts_cont__close:
+    LDM 0x8270
+    STR 4
+    LDI 255
+    ADD 4
+    STM 0x8270
+    LDR 6
+    JA0 py__puts_cont__end
+    LDI 125         // '}'
+    JMP disp_putc
+py__puts_cont__end:
+    LDI 93          // ']'
+    JMP disp_putc
+py__puts_cont__deep:
+    CLL py__say
+    LDI 46          // '.'
+    LDI 46          // '.'
+    LDI 46          // '.'
+    RET
+
+// The lists and the dicts. A slot of the heap is a page of 0xE000 - 0xEFFF:
+// byte 0 is 0 when it is free and 0xFF when it is used, 1 the type (0 list,
+// 1 dict), 2 the length, 3 the capacity, and the values follow from 4 on, a
+// dict's as key and value pairs. A list or dict is the value 0xFF 0x81 and
+// the page, low byte first
+
+py__x_newlist:
+    LDI 0
+    JMP py__x_new
+py__x_newdict:
+    LDI 1
+py__x_new:
+    CLL py__alloc
+    JMP py__x_push
+
+// py__alloc: an empty slot of type A; 'py__gc' runs when there is none left
+//     out:      the pointer -> R8 - R11, its page -> 0x8274
+//     clobbers: R0 - R15
+py__alloc:
+    STM 0x8280
+    CLL py__alloc__find
+    JA1 py__alloc__got
+    CLL py__gc
+    CLL py__alloc__find
+    JA0 py__e_memory
+py__alloc__got:
+    LDR 13
+    STM 0x8274
+    LDI 0xFF
+    STR 14
+    CLL mem_poke
+    LDI 1
+    STR 12
+    LDM 0x8280
+    STR 14
+    CLL mem_poke
+    LDI 2
+    STR 12
+    LDI 0
+    STR 14
+    STM 0x8276
+    CLL mem_poke
+    LDI 3
+    STR 12
+    LDI 63          // values in a list
+    STR 14
+    LDM 0x8280
+    JA0 py__alloc__cap
+    LDI 31          // pairs in a dict
+    STR 14
+py__alloc__cap:
+    CLL mem_poke
+// py__cont_r8: R8 - R11 = the pointer to the slot at page 0x8274
+py__cont_r8:
+    LDI 0
+    STR 8
+    LDM 0x8274
+    STR 9
+    LDI 0x81
+    STR 10
+    LDI 0xFF
+    STR 11
+    RET
+
+// py__alloc__find: 1 in the accumulator and R12 / R13 at a free slot, or 0
+py__alloc__find:
+    LDI 0
+    STR 12
+    LDI 0xE0
+    STR 13
+py__alloc__find__loop:
+    CLL mem_peek
+    JA0 py__alloc__find__yes
+    CLL py__gc__page
+    JA1 py__alloc__find__loop
+    RET
+py__alloc__find__yes:
+    LDI 1
+    RET
+
+// py__gc: frees every slot that no value reaches. The used slots are set to
+// 1, the ones a global, the value stack or a frame reaches go back to 0xFF,
+// and the ones still at 1 are free again
+//     clobbers: R0 - R15
+py__gc:
+    LDI 0
+    STR 12
+    LDI 0xE0
+    STR 13
+py__gc__unmark:
+    CLL mem_peek
+    JA0 py__gc__unmark_next
+    LDI 1
+    STR 14
+    CLL mem_poke
+py__gc__unmark_next:
+    CLL py__gc__page
+    JA1 py__gc__unmark
+    LDM 0x822B      // the globals, 4 bytes each from 0x8A00
+    BSL
+    BSL
+    STM 0x8282
+    LDM 0x822B
+    BSR
+    BSR
+    BSR
+    BSR
+    BSR
+    BSR
+    STR 0
+    LDI 0x8A
+    ADD 0
+    STM 0x8283
+    LDI 0x8A
+    CLL py__gc__scan_page
+    LDM 0x8246      // the value stack
+    STM 0x8282
+    LDI 0x83
+    STM 0x8283
+    LDI 0x83
+    CLL py__gc__scan_page
+    LDM 0x8244      // the frames, whose headers never look like a pointer
+    STM 0x8282
+    LDM 0x8245
+    STM 0x8283
+    LDI 0x8F
+    CLL py__gc__scan_page
+    LDI 0
+    STR 12
+    LDI 0xE0
+    STR 13
+py__gc__sweep:
+    CLL mem_peek
+    STR 0
+    LDI 255         // 256 - 1 -> not reached
+    ADD 0
+    JA1 py__gc__sweep_next
+    LDI 0
+    STR 14
+    CLL mem_poke
+py__gc__sweep_next:
+    CLL py__gc__page
+    JA1 py__gc__sweep
+    RET
+
+// py__gc__page: R13 on to the next slot; 0 in the accumulator past the last
+py__gc__page:
+    LDI 1
+    ADD 13
+    STR 13
+    LDI 16          // 256 - 0xF0
+    ADD 13
+    RET
+
+// py__gc__scan_page: 'py__gc__scan' from the start of page A
+py__gc__scan_page:
+    STR 13
+    LDI 0
+    STR 12
+// py__gc__scan: marks what the values from R12 / R13 up to 0x8282 / 0x8283
+// point at
+//     clobbers: R0 - R14
+py__gc__scan:
+    LDM 0x8282
+    XOR 12
+    STR 0
+    LDM 0x8283
+    XOR 13
+    ORR 0
+    JA0 py__gc__scan__done
+    CLL py__rd32
+    CLL py__inc
+    LDR 12
+    PSH
+    LDR 13
+    PSH
+    CLL py__r8_r0
+    CLL py__gc_mark
+    POP
+    STR 13
+    POP
+    STR 12
+    JMP py__gc__scan
+py__gc__scan__done:
+    RET
+
+// py__gc_mark: marks the slot R0 - R3 points at, if it does and the slot is
+// not marked yet, and then what its values point at
+//     clobbers: R0 - R14
+py__gc_mark:
+    CLL py__isptr
+    JA0 py__gc_mark__done
+    LDI 0
+    STR 12
+    LDR 1
+    STR 13
+    CLL mem_peek
+    STR 2
+    LDI 255         // 256 - 1 -> not marked yet
+    ADD 2
+    JA1 py__gc_mark__done
+    LDI 0xFF
+    STR 14
+    CLL mem_poke
+    LDI 1
+    STR 12
+    CLL mem_peek
+    STR 2           // the type
+    LDI 2
+    STR 12
+    CLL mem_peek
+    STR 3           // the length
+    LDR 2
+    JA0 py__gc_mark__list
+    LDR 3
+    BSL
+    STR 3           // a key and a value per pair
+py__gc_mark__list:
+    LDM 0x8282
+    PSH
+    LDM 0x8283
+    PSH
+    LDR 3
+    BSL
+    BSL
+    STR 3
+    LDI 4
+    ADD 3
+    STM 0x8282
+    LDR 1
+    STR 4
+    JC0 py__gc_mark__end
+    LDI 1
+    ADD 4
+    STR 4
+py__gc_mark__end:
+    LDR 4
+    STM 0x8283
+    LDI 4
+    STR 12
+    LDR 1
+    STR 13
+    CLL py__gc__scan
+    POP
+    STM 0x8283
+    POP
+    STM 0x8282
+py__gc_mark__done:
+    RET
+
+// py__cont: R0 - R3 has to point at a list or a dict; its page goes to
+// 0x8274, its type to 0x8275 and its length to 0x8276
+//     clobbers: R12, R13
+py__cont:
+    CLL py__isptr
+    JA0 py__e_type
+    LDR 1
+    STM 0x8274
+    STR 13
+    LDI 1
+    STR 12
+    CLL mem_peek
+    STM 0x8275
+    LDI 2
+    STR 12
+    CLL mem_peek
+    STM 0x8276
+    RET
+
+// py__cont_grow: the length of the slot at 0x8274 goes up by one
+//     clobbers: R12 - R14
+py__cont_grow:
+    LDM 0x8276
+    STR 14
+    LDI 1
+    ADD 14
+    STR 14
+    STM 0x8276
+    LDI 2
+    STR 12
+    LDM 0x8274
+    STR 13
+    JMP mem_poke
+
+// py__x_cell: R12 / R13 = the address of value A of the slot at 0x8274
+py__x_cell:
+    BSL
+    BSL
+    STR 12
+    LDI 4
+    ADD 12
+    STR 12
+    LDM 0x8274
+    STR 13
+    RET
+
+// py__x_value: R0 - R3 = the value to store, which waits at 0x827C - 0x827F
+py__x_value:
+    LDM 0x827C
+    STR 0
+    LDM 0x827D
+    STR 1
+    LDM 0x827E
+    STR 2
+    LDM 0x827F
+    STR 3
+    RET
+
+// py__x_key: the index or key on top into 0x8278 - 0x827B, and the list or
+// dict under it through 'py__cont'. A list or a dict is no key
+py__x_key:
+    CLL py__pop2
+    LDR 4
+    STM 0x8278
+    LDR 5
+    STM 0x8279
+    LDR 6
+    STM 0x827A
+    LDR 7
+    STM 0x827B
+    CLL py__cont
+    LDM 0x8275
+    JA0 py__x_key__done
+    LDR 4
+    STR 0
+    LDR 5
+    STR 1
+    LDR 6
+    STR 2
+    LDR 7
+    STR 3
+    CLL py__isptr
+    JA1 py__e_type
+py__x_key__done:
+    RET
+
+// py__x_index: R12 / R13 = the address of the list's value at the index in
+// 0x8278 - 0x827B, a whole number that counts from the end when it is
+// negative
+//     clobbers: R0 - R15
+py__x_index:
+    LDM 0x827B
+    STR 3
+    LDM 0x827A
+    STR 2
+    LDI 1           // 256 - 0xFF
+    ADD 3
+    JA1 py__x_index__num
+    LDI 0x80        // None, a string, a list or a dict
+    AND 2
+    JA1 py__e_type
+py__x_index__num:
+    CLL py__x_ld_key
+    CLL float32_to_int32
+    LDR 8
+    STM 0x8284
+    LDR 9
+    STM 0x8285
+    LDR 10
+    STM 0x8286
+    LDR 11
+    STM 0x8287
+    CLL py__r8_r0
+    CLL float32_from_int32
+    LDM 0x8278      // the same value back, but for the sign of a zero
+    XOR 8
+    STR 0
+    LDM 0x8279
+    XOR 9
+    ORR 0
+    STR 0
+    LDM 0x827A
+    XOR 10
+    ORR 0
+    STR 0
+    LDM 0x827B
+    XOR 11
+    STR 1
+    LDI 0x7F
+    AND 1
+    ORR 0
+    JA1 py__e_type  // not a whole number
+    LDI 0x80
+    STR 0
+    LDM 0x8287
+    AND 0
+    JA1 py__x_index__neg
+    LDM 0x8285
+    STR 0
+    LDM 0x8286
+    ORR 0
+    STR 0
+    LDM 0x8287
+    ORR 0
+    JA1 py__e_index
+    LDM 0x8284
+    STR 0
+    LDM 0x8276
+    STR 1
+    CLL py__ge
+    JA1 py__e_index
+    LDM 0x8284
+    JMP py__x_cell
+py__x_index__neg:
+    LDM 0x8285
+    STR 0
+    LDM 0x8286
+    AND 0
+    STR 0
+    LDM 0x8287
+    AND 0
+    NOT
+    JA1 py__e_index
+    LDM 0x8284
+    STR 0
+    LDM 0x8276
+    ADD 0           // the length plus a negative index, which has to carry
+    JC0 py__e_index
+    JMP py__x_cell
+
+// py__x_ld_key: R0 - R3 = the index or key at 0x8278 - 0x827B
+py__x_ld_key:
+    LDM 0x8278
+    STR 0
+    LDM 0x8279
+    STR 1
+    LDM 0x827A
+    STR 2
+    LDM 0x827B
+    STR 3
+    RET
+
+// py__x_st_key: 0x8278 - 0x827B = R8 - R11
+py__x_st_key:
+    LDR 8
+    STM 0x8278
+    LDR 9
+    STM 0x8279
+    LDR 10
+    STM 0x827A
+    LDR 11
+    STM 0x827B
+    RET
+
+// py__dict_find: 1 in the accumulator and R12 / R13 at the value of the key
+// in 0x8278 - 0x827B, or 0 and R12 / R13 where a new pair goes. Keys are
+// equal when their four bytes are
+//     clobbers: R0, R8 - R11
+py__dict_find:
+    LDI 4
+    STR 12
+    LDM 0x8274
+    STR 13
+    LDM 0x8276
+    STM 0x8280
+py__dict_find__loop:
+    LDM 0x8280
+    JA0 py__dict_find__none
+    CLL py__rd32
+    LDM 0x8278
+    XOR 8
+    STR 0
+    LDM 0x8279
+    XOR 9
+    ORR 0
+    STR 0
+    LDM 0x827A
+    XOR 10
+    ORR 0
+    STR 0
+    LDM 0x827B
+    XOR 11
+    ORR 0
+    JA0 py__dict_find__found
+    LDI 5           // from the key's last byte to the next key
+    ADD 12
+    STR 12
+    LDM 0x8280
+    STR 0
+    LDI 255
+    ADD 0
+    STM 0x8280
+    JMP py__dict_find__loop
+py__dict_find__found:
+    CLL py__inc
+    LDI 1
+    RET
+py__dict_find__none:
+    LDI 0
+    RET
+
+// py__x_append: the value on top goes behind the last one of the list under
+// it, which stays
+py__x_append:
+    CLL py__pop2
+    LDR 4
+    STM 0x827C
+    LDR 5
+    STM 0x827D
+    LDR 6
+    STM 0x827E
+    LDR 7
+    STM 0x827F
+    CLL py__cont
+    LDM 0x8275
+    JA1 py__e_type  // a dict has no append
+    LDM 0x8276
+    STR 0
+    LDI 193         // 256 - 63 -> the list is full
+    ADD 0
+    JC1 py__e_memory
+    LDR 0
+    CLL py__x_cell
+    CLL py__x_value
+    CLL py__wr32
+    CLL py__cont_grow
+    CLL py__cont_r8
+    JMP py__x_push
+
+// py__x_getitem: the value at the index or key on top in the list or dict
+// under it
+py__x_getitem:
+    CLL py__x_key
+    LDM 0x8275
+    JA1 py__x_getitem__dict
+    CLL py__x_index
+    JMP py__x_getitem__load
+py__x_getitem__dict:
+    CLL py__dict_find
+    JA0 py__e_key
+py__x_getitem__load:
+    CLL py__rd32
+    JMP py__x_push
+
+// py__x_iter: as GETITEM for a list; a dict yields the key of its pair at
+// the index instead, which is how 'for' walks its keys
+py__x_iter:
+    CLL py__x_key
+    CLL py__x_index // a dict's index counts its pairs
+    LDM 0x8275
+    JA0 py__x_getitem__load
+    LDR 12
+    BSL
+    STR 12
+    LDI 252         // 4 + 8 i = 2 (4 + 4 i) - 4
+    ADD 12
+    STR 12
+    JMP py__x_getitem__load
+
+// py__x_setitem: the value on top goes to the index or key under it in the
+// list or dict under that, which stays. A new key is added to a dict
+py__x_setitem:
+    CLL py__pop
+    LDR 0
+    STM 0x827C
+    LDR 1
+    STM 0x827D
+    LDR 2
+    STM 0x827E
+    LDR 3
+    STM 0x827F
+    CLL py__x_key
+    LDM 0x8275
+    JA1 py__x_setitem__dict
+    CLL py__x_index
+    JMP py__x_setitem__store
+py__x_setitem__dict:
+    CLL py__dict_find
+    JA1 py__x_setitem__store
+    LDM 0x8276
+    STR 0
+    LDI 225         // 256 - 31 -> the dict is full
+    ADD 0
+    JC1 py__e_memory
+    LDR 12
+    STM 0x8281
+    CLL py__x_ld_key
+    CLL py__wr32
+    CLL py__cont_grow
+    LDM 0x8281
+    STR 12
+    LDI 4
+    ADD 12
+    STR 12
+    LDM 0x8274
+    STR 13
+py__x_setitem__store:
+    CLL py__x_value
+    CLL py__wr32
+    CLL py__cont_r8
+    JMP py__x_push
+
+py__x_len:
+    CLL py__pop
+    CLL py__cont
+    LDM 0x8276
+    STR 0
+    LDI 0
+    STR 1
+    STR 2
+    STR 3
+    CLL float32_from_int32
+    JMP py__x_push
+
+// py__x_range: the list of what range() yields for the 1 to 3 arguments on
+// the stack, whose count follows the opcode. The counter waits at 0x8278 -
+// 0x827B, the step at 0x8288 - 0x828B and the limit at 0x828C - 0x828F
+py__x_range:
+    CLL py__fetch
+    STM 0x8280
+    CLL py__zero
+    CLL py__x_st_key
+    CLL py__one
+    LDR 8
+    STM 0x8288
+    LDR 9
+    STM 0x8289
+    LDR 10
+    STM 0x828A
+    LDR 11
+    STM 0x828B
+    LDM 0x8280
+    STR 0
+    LDI 253         // 256 - 3 -> a step was given
+    ADD 0
+    JA1 py__x_range__stop
+    CLL py__pop
+    LDR 0
+    STM 0x8288
+    LDR 1
+    STM 0x8289
+    LDR 2
+    STM 0x828A
+    LDR 3
+    STM 0x828B
+py__x_range__stop:
+    CLL py__pop
+    LDR 0
+    STM 0x828C
+    LDR 1
+    STM 0x828D
+    LDR 2
+    STM 0x828E
+    LDR 3
+    STM 0x828F
+    LDM 0x8280
+    STR 0
+    LDI 255         // 256 - 1 -> no start
+    ADD 0
+    JA0 py__x_range__new
+    CLL py__pop
+    CLL py__r0_r8
+    CLL py__x_st_key
+py__x_range__new:
+    LDM 0x828B
+    STR 0
+    LDI 0x7F
+    AND 0
+    STR 0
+    LDM 0x828A
+    ORR 0
+    STR 0
+    LDM 0x8289
+    ORR 0
+    STR 0
+    LDM 0x8288
+    ORR 0
+    JA0 py__e_value // a step of zero
+    LDI 0
+    CLL py__alloc
+py__x_range__loop:
+    CLL py__x_ld_key
+    LDM 0x828C
+    STR 4
+    LDM 0x828D
+    STR 5
+    LDM 0x828E
+    STR 6
+    LDM 0x828F
+    STR 7
+    CLL float32_cmp
+    STR 0
+    LDI 0x80
+    STR 1
+    LDM 0x828B
+    AND 1
+    JA1 py__x_range__down
+    LDI 255         // 256 - 1 -> short of the limit
+    ADD 0
+    JA1 py__x_range__done
+    JMP py__x_range__add
+py__x_range__down:
+    LDI 254         // 256 - 2 -> above the limit
+    ADD 0
+    JA1 py__x_range__done
+py__x_range__add:
+    LDM 0x8276
+    STR 0
+    LDI 193         // 256 - 63 -> the list is full
+    ADD 0
+    JC1 py__e_memory
+    LDR 0
+    CLL py__x_cell
+    CLL py__x_ld_key
+    CLL py__wr32
+    CLL py__cont_grow
+    CLL py__x_ld_key
+    LDM 0x8288
+    STR 4
+    LDM 0x8289
+    STR 5
+    LDM 0x828A
+    STR 6
+    LDM 0x828B
+    STR 7
+    CLL float32_add
+    CLL py__x_st_key
+    JMP py__x_range__loop
+py__x_range__done:
+    CLL py__cont_r8
+    JMP py__x_push

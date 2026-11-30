@@ -1,0 +1,23 @@
+Python on kone
+>>> def g(n):
+...     a = [n]
+...     for i in range(40):
+...         b = {"k": [i]}
+...     a.append(b)
+...     return a
+...
+>>> keep = [g(1), g(2), [3]]
+>>> for i in range(40):
+...     r = [i, [i]]
+...
+>>> keep
+[[1, {'k': [39]}], [2, {'k': [39]}], [3]
+]
+>>> r
+[39, [39]]
+>>> s = []
+>>> for i in range(70):
+...     s.append(i)
+...
+MemoryError
+>>>

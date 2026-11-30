@@ -1,0 +1,11 @@
+x = 0
+while x < 5:
+    x += 1
+    if x == 2:
+        continue
+    elif x == 4:
+        break
+
+print(x, not x, x and 0 or 3, None, abs(-2.5))
+print("hi", int(3.9), 1.5e3, .5, 3.)
+y

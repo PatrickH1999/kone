@@ -1,0 +1,23 @@
+Python on kone
+>>> a = [1, 2, 3]
+>>> print(a[0])
+1
+>>> a[1] = 99
+>>> print(a)
+[1, 99, 3]
+>>> a.append(4)
+>>> print(len(a))
+4
+>>> d = {"x": 10}
+>>> d["y"] = 20
+>>> print(d["x"])
+10
+>>> for i in range(5):
+...     print(i)
+...
+0
+1
+2
+3
+4
+>>>

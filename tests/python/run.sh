@@ -1,0 +1,37 @@
+#!/bin/sh
+# Types CASE into the python example a line at a time and prints the display
+# it ends on, trailing blanks and empty rows dropped.
+#     usage: run.sh KONE PYTHON_BIN CASE
+#
+# The VM reads 20 keys a second and the REPL stops a run at any key, so each
+# line waits until its keys are read and its run is done. The display starts
+# over once its last row is full, so a case has to fit on one screen.
+
+kone=$1
+bin=$2
+case=$3
+
+tmp=$(mktemp -d) || exit 1
+mkfifo "$tmp/in"
+"$kone" -b "$bin" < "$tmp/in" > "$tmp/out" 2>&1 &
+pid=$!
+
+{
+    while IFS= read -r line || [ -n "$line" ]; do
+        printf '%s\n' "$line"
+        ms=$(((${#line} + 1) * 60 + 500))
+        sleep $((ms / 1000)).$(printf '%03d' $((ms % 1000)))
+    done < "$case"
+    sleep 1
+} > "$tmp/in"
+
+pkill -P $pid > /dev/null 2>&1
+kill $pid > /dev/null 2>&1
+wait $pid 2> /dev/null
+
+awk 'BEGIN { RS = "\033\\[3J" } { p = c; c = $0 } END { printf "%s", p }' \
+    "$tmp/out" |
+    sed 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/[[:space:]]*$//' |
+    awk 'NF { while (n) { print ""; n-- } print; next } { n++ }'
+
+rm -rf "$tmp"

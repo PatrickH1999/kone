@@ -1,0 +1,13 @@
+Python on kone
+>>> for n in [[1, 2, 3], []]:
+...     for m in n:
+...         if m == 2:
+...             break
+...         print(m)
+...
+1
+>>> for c in 5:
+...     print(c)
+...
+TypeError
+>>>
