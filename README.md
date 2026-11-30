@@ -6,17 +6,17 @@ kone is released under the [MIT License](LICENSE).
 The architecture, the instruction set, the devices, the assembler, `klib`, the examples and the BASIC interpreter are documented in the **[wiki](https://github.com/PatrickH1999/kone/wiki)**.
 
 ## Start
-This project provides a virtual machine (called `kone`), which is written in the C programming language and follows the __kone__ CPU architecture. It needs a POSIX system (Linux, macOS) and `gcc` with C2x support. To build the virtual machine, run:
+This project provides a virtual machine (called `kone`), which is written in the C programming language and follows the __kone__ CPU architecture. It needs a POSIX system (Linux, macOS) and `gcc` with C2x support. To build the virtual machine, the assembler and the examples and install `kone` and `kasm` to `$(HOME)/.local/bin` (which needs to be in your `$PATH`), run:
 ```bash
-make
+make install
 ```
-Run an example:
+Run an example from the repository root, where the examples are built into `bin/`:
 ```bash
-bin/kone -b bin/calculator_int32.bin
+kone -b bin/calculator_int32.bin
 ```
 Try the `kasm` assembler:
 ```bash
-bin/kasm -D DISP_NCOLS=20 -D DISP_NROWS=4 -i examples/calculator_int32.kasm -o bin/calculator_int32.bin
+kasm -D DISP_NCOLS=40 -D DISP_NROWS=24 -i examples/calculator_int32.kasm -o bin/calculator_int32.bin
 ```
 
 ## Folder structure
