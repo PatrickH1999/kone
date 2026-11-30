@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #ifndef PATH_MAX
@@ -29,5 +30,9 @@ void test_assemble_label_resolves_to_address();
 void test_assemble_include();
 void test_assembler_define_rejects();
 void test_assemble_constant_operand();
+void test_assemble_duplicate_label_fails();
+void test_assemble_numeric_label_fails();
+void test_assemble_circular_include_fails();
+void test_assemble_malformed_number_fails();
 
 #endif

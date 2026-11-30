@@ -122,7 +122,11 @@ static int parse_uint(const char *s, long *out) {
         base = 2, s += 2;
     else if (s[0] == '0' && (s[1] == 'o' || s[1] == 'O'))
         base = 8, s += 2;
-    if (*s == '\0') return 0;
+    // strtol would also take a sign, leading spaces or a second prefix (0x0x5)
+    const char prefix = base == 16 ? 'x' : base == 2 ? 'b' : 0;
+    if (!isalnum((unsigned char)s[0]) ||
+        (prefix && s[0] == '0' && tolower((unsigned char)s[1]) == prefix))
+        return 0;
 
     errno = 0;
     char *end;
@@ -154,10 +158,13 @@ typedef struct {
     int depth;
 } IncludeStack;
 
-static void load_source(const char *path, LineList *out, IncludeStack *stack);
+// from_file/from_line name the .include that asked for path, NULL at the top.
+static void load_source(const char *path, const char *from_file, int from_line,
+                        LineList *out, IncludeStack *stack);
 
 // Resolve an include path relative to the directory of the including file.
 static char *resolve_include(const char *including_file, const char *target) {
+    if (target[0] == '/') return xstrdup(target);
     char *dir_copy = xstrdup(including_file);
     const char *dir = dirname(dir_copy);
     size_t n = strlen(dir) + 1 + strlen(target) + 1;
@@ -184,13 +191,19 @@ static void handle_include(const char *including_file, int lineno,
                "'.include' expects exactly one file argument");
     char *target = strip_quotes(tok[1]);
     char *inc_path = resolve_include(including_file, target);
-    load_source(inc_path, out, stack);
+    load_source(inc_path, including_file, lineno, out, stack);
     free(inc_path);
 }
 
-static void load_source(const char *path, LineList *out, IncludeStack *stack) {
+#define DIE_FROM(file, line, ...)                                              \
+    ((file) ? die_at(file, line, __VA_ARGS__) : die(__VA_ARGS__))
+
+static void load_source(const char *path, const char *from_file, int from_line,
+                        LineList *out, IncludeStack *stack) {
     FILE *f = fopen(path, "r");
-    if (!f) die("cannot open '%s': %s", path, strerror(errno));
+    if (!f)
+        DIE_FROM(from_file, from_line, "cannot open '%s': %s", path,
+                 strerror(errno));
 
     // realpath() is only for canonicalizing paths in circular-include
     // detection; fall back to the raw path if it fails (e.g. FUSE mounts).
@@ -199,10 +212,11 @@ static void load_source(const char *path, LineList *out, IncludeStack *stack) {
 
     for (int i = 0; i < stack->depth; i++)
         if (strcmp(stack->paths[i], canon_path) == 0)
-            die("circular include detected: '%s'", path);
+            DIE_FROM(from_file, from_line, "circular include of '%s'", path);
 
     if (stack->depth >= MAX_INCLUDE_DEPTH)
-        die("include nesting too deep (limit %d)", MAX_INCLUDE_DEPTH);
+        DIE_FROM(from_file, from_line, "include nesting too deep (limit %d)",
+                 MAX_INCLUDE_DEPTH);
 
     stack->paths[stack->depth++] = xstrdup(canon_path);
 
@@ -226,6 +240,7 @@ static void load_source(const char *path, LineList *out, IncludeStack *stack) {
 
         free(scratch);
     }
+    if (ferror(f)) die("cannot read '%s'", path);
     free(raw);
     fclose(f);
 
@@ -253,12 +268,32 @@ static void bytes_push(ByteBuf *b, uint8_t x) {
     b->data[b->len++] = x;
 }
 
+// The line that defines label name first; only for the error message.
+static const SourceLine *label_site(const LineList *lines, const char *name) {
+    const size_t n = strlen(name);
+    for (size_t i = 0; i < lines->len; i++) {
+        char *scratch = xstrdup(lines->items[i].text);
+        char *tok[MAX_TOKENS];
+        const int ntok = tokenize(scratch, tok);
+        for (int j = 0; j < ntok && j < MAX_TOKENS; j++) {
+            const size_t wlen = strlen(tok[j]);
+            if (wlen == 0 || tok[j][wlen - 1] != ':') break;
+            if (wlen - 1 == n && strncmp(tok[j], name, n) == 0) {
+                free(scratch);
+                return &lines->items[i];
+            }
+        }
+        free(scratch);
+    }
+    return NULL;
+}
+
 // Splits tok[] into leading labels and the rest of the line, defining each
 // label at pc when define is set. Returns the index of the instruction, or
 // ntok if the line holds only labels.
-static int process_labels(char *tok[MAX_TOKENS], int ntok, uint16_t pc,
+static int process_labels(char *tok[MAX_TOKENS], int ntok, uint32_t pc,
                           SymTab *symbols, const SymTab *constants, int define,
-                          const SourceLine *ln) {
+                          const SourceLine *ln, const LineList *lines) {
     int i = 0;
     while (i < ntok) {
         size_t wlen = strlen(tok[i]);
@@ -267,10 +302,24 @@ static int process_labels(char *tok[MAX_TOKENS], int ntok, uint16_t pc,
         if (define) {
             tok[i][wlen - 1] = '\0'; // drop trailing ':'
             uint16_t value;
+            long number;
             if (symtab_get(constants, tok[i], &value))
                 die_at(ln->file, ln->lineno,
                        "label '%s' has the name of a -D constant", tok[i]);
-            symtab_put(symbols, tok[i], pc);
+            if (parse_uint(tok[i], &number))
+                die_at(ln->file, ln->lineno, "label '%s' reads as a number",
+                       tok[i]);
+            if (symtab_get(symbols, tok[i], &value)) {
+                const SourceLine *first = label_site(lines, tok[i]);
+                die_at(ln->file, ln->lineno,
+                       "label '%s' already defined at %s:%d", tok[i],
+                       first->file, first->lineno);
+            }
+            if (pc >= ADDR_SPACE)
+                die_at(ln->file, ln->lineno,
+                       "label '%s' lies past the %d-byte address space", tok[i],
+                       ADDR_SPACE);
+            symtab_put(symbols, tok[i], (uint16_t)pc);
         }
         i++;
     }
@@ -352,7 +401,7 @@ uint8_t *assemble_file(const char *input_path, const SymTab *constants,
     LineList lines;
     lines_init(&lines);
     IncludeStack stack = {.depth = 0};
-    load_source(input_path, &lines, &stack);
+    load_source(input_path, NULL, 0, &lines, &stack);
 
     SymTab symbols;
     symtab_init(&symbols);
@@ -369,7 +418,7 @@ uint8_t *assemble_file(const char *input_path, const SymTab *constants,
             die_at(ln->file, ln->lineno, "more than %d tokens on one line",
                    MAX_TOKENS);
         int first =
-            process_labels(tok, ntok, (uint16_t)pc, &symbols, constants, 1, ln);
+            process_labels(tok, ntok, pc, &symbols, constants, 1, ln, &lines);
         if (first < ntok)
             pc += encode_instruction(tok, first, ntok, &symbols, constants, ln,
                                      0, NULL);
@@ -388,7 +437,8 @@ uint8_t *assemble_file(const char *input_path, const SymTab *constants,
         char *tok[MAX_TOKENS];
         int ntok = tokenize(scratch, tok);
 
-        int first = process_labels(tok, ntok, 0, &symbols, constants, 0, ln);
+        int first =
+            process_labels(tok, ntok, 0, &symbols, constants, 0, ln, &lines);
         if (first < ntok)
             encode_instruction(tok, first, ntok, &symbols, constants, ln, 1,
                                &out);

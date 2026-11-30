@@ -10,10 +10,14 @@ typedef struct {
     uint16_t value;
 } Symbol;
 
+// Symbols in insertion order plus an open-addressing index into them, so a
+// lookup is O(1) with klib's thousand-odd labels. All-zero is an empty table.
 typedef struct {
     Symbol *items;
     size_t len;
     size_t cap;
+    size_t *slots; // index + 1 into items, 0 = empty
+    size_t nslots; // a power of two, at least twice len
 } SymTab;
 
 void symtab_init(SymTab *t);

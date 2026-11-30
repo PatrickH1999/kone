@@ -15,10 +15,36 @@ static void write_file(const char *path, const char *content) {
     fclose(f);
 }
 
+// Assembles path in a child, which has to exit with an error whose message
+// contains want.
+static void expect_error(const char *path, const char *want) {
+    char log[PATH_MAX];
+    tmp_path(log, sizeof log, "stderr.txt");
+    const pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        assert(freopen(log, "w", stderr));
+        size_t len;
+        assemble_file(path, &no_constants, &len);
+        _exit(0);
+    }
+    int status;
+    waitpid(pid, &status, 0);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) != 0);
+    char msg[1024] = {0};
+    FILE *f = fopen(log, "r");
+    assert(f);
+    fread(msg, 1, sizeof msg - 1, f);
+    fclose(f);
+    remove(log);
+    if (!strstr(msg, want)) fprintf(stderr, "expected '%s' in: %s", want, msg);
+    assert(strstr(msg, want));
+}
+
 int main() {
     assert(mkdtemp(tmpdir) != NULL);
 
-    TEST_MODULE_BEGIN("kasm", 12);
+    TEST_MODULE_BEGIN("kasm", 16);
     RUN_TEST(test_isa_lookup_known_mnemonic);
     RUN_TEST(test_isa_lookup_unknown_mnemonic);
     RUN_TEST(test_isa_arg_max);
@@ -31,7 +57,11 @@ int main() {
     RUN_TEST(test_assemble_include);
     RUN_TEST(test_assembler_define_rejects);
     RUN_TEST(test_assemble_constant_operand);
-    TEST_MODULE_END("kasm", 12);
+    RUN_TEST(test_assemble_duplicate_label_fails);
+    RUN_TEST(test_assemble_numeric_label_fails);
+    RUN_TEST(test_assemble_circular_include_fails);
+    RUN_TEST(test_assemble_malformed_number_fails);
+    TEST_MODULE_END("kasm", 16);
 
     rmdir(tmpdir);
     return TEST_EXIT_CODE;
@@ -188,5 +218,44 @@ void test_assemble_constant_operand() {
     assert(memcmp(code, expected, len) == 0);
     free(code);
     symtab_free(&constants);
+    remove(path);
+}
+
+void test_assemble_duplicate_label_fails() {
+    char path[PATH_MAX];
+    tmp_path(path, sizeof path, "dup.kasm");
+    write_file(path, "a: NOP\nNOP\na: NOP\n");
+    expect_error(path, "dup.kasm:3: error: label 'a' already defined at ");
+    expect_error(path, "dup.kasm:1");
+    remove(path);
+}
+
+void test_assemble_numeric_label_fails() {
+    char path[PATH_MAX];
+    tmp_path(path, sizeof path, "numlabel.kasm");
+    write_file(path, "0x10: NOP\nJMP 0x10\n");
+    expect_error(path,
+                 "numlabel.kasm:1: error: label '0x10' reads as a number");
+    remove(path);
+}
+
+void test_assemble_circular_include_fails() {
+    char a[PATH_MAX], b[PATH_MAX];
+    tmp_path(a, sizeof a, "circ_a.kasm");
+    tmp_path(b, sizeof b, "circ_b.kasm");
+    write_file(a, ".include \"circ_b.kasm\"\n");
+    write_file(b, "NOP\n.include \"circ_a.kasm\"\n");
+    expect_error(a, "circ_b.kasm:2: error: circular include");
+    remove(a);
+    remove(b);
+}
+
+void test_assemble_malformed_number_fails() {
+    char path[PATH_MAX];
+    tmp_path(path, sizeof path, "badnum.kasm");
+    write_file(path, "LDI 0x0x5\n");
+    expect_error(path, "badnum.kasm:1: error: operand '0x0x5'");
+    write_file(path, "NOP\nLDI +5\n");
+    expect_error(path, "badnum.kasm:2: error: operand '+5'");
     remove(path);
 }

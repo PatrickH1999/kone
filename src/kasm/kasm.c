@@ -103,7 +103,11 @@ int main(int argc, char *argv[]) {
         return EXIT_FAILURE;
     }
 
-    fclose(out);
     free(code);
+    // A full disk can surface only when the buffer is flushed here.
+    if (fclose(out) != 0) {
+        fprintf(stderr, "kasm: error: failed to write '%s'\n", args.output);
+        return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
