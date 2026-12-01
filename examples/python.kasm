@@ -4,7 +4,8 @@
 //
 // A line is compiled as it is typed, into bytecode for a small stack machine.
 // A simple statement at the '>>> ' prompt runs at once; a compound one takes
-// '... ' lines up to an empty one and then runs as a whole. The code of a
+// '... ' lines up to an empty one and then runs as a whole; a statement back
+// at the margin joins it. The code of a
 // 'def' is kept, everything else is dropped once it ran. The compiler is a
 // recursive descent on the CPU stack; the machine keeps its values on a stack
 // of its own and its calls in frames, so a recursive Python function does not
@@ -55,7 +56,6 @@
 //     0x8225 - 0x8227 its function, its locals and its 'global' names
 //     0x8228          the open blocks
 //     0x8229          1 when the next line has to be indented
-//     0x822A          1 while the rest of a block is skipped after an error
 //     0x822B - 0x822C the global names and the functions
 //     0x822D          the parameters of the 'def'
 //     0x822E - 0x822F the CPU stack pointer at the prompt
@@ -164,7 +164,6 @@ py__init:
     STM 0x8224
     STM 0x8228
     STM 0x8229
-    STM 0x822A
     STM 0x822B
     STM 0x822C
     STM 0x8231
@@ -485,23 +484,15 @@ py__errrow:
 py__errrow__done:
     RET
 
-// py__abort: back to the prompt. An error inside a block skips the rest of
-// it, up to the empty line that would have ended it
+// py__abort: back to the '>>> ' prompt, dropping any open blocks and their
+// code
 py__abort:
     CLL disp_nl
     LDM 0x822E
     STR 22
     LDM 0x822F
     STR 23
-    LDM 0x8228
-    JA0 py__abort__top
-    LDI 1
-    STM 0x822A
-py__abort__top:
-    LDI 0
-    STM 0x8229
-    STM 0x8224
-    CLL py__reset_cp
+    CLL py__blank__drop
     JMP py__repl
 
 // py__reset_cp: drops the code behind the kept 'def's
@@ -628,11 +619,6 @@ py__line__text:
     LDI 221         // 256 - '#'
     ADD 0
     JA0 py__blank
-    LDM 0x822A
-    JA0 py__line__lex
-    RET             // the rest of a failed block
-
-py__line__lex:
     LDM 0x8201
     STM 0x820A
     LDM 0x8200
@@ -657,16 +643,12 @@ py__line__lex:
 
 py__line__level:
     LDM 0x8228
-    JA1 py__line__inner
+    JA1 py__line__dedent
     LDM 0x820C
     JA1 py__e_indent
     JMP py__line__stmt
 
-py__line__inner:
-    LDM 0x820C
-    JA1 py__line__dedent
-    CLL py__line__elseif
-    JA0 py__e_syntax // back at the margin without the empty line
+// A line back at the margin closes the blocks and its statement follows them
 py__line__dedent:
     LDI 2
     CLL py__blk_get // the body's indentation
@@ -725,8 +707,6 @@ py__line__elseif__yes:
 py__blank:
     LDM 0x8228
     JA0 py__blank__done
-    LDM 0x822A
-    JA1 py__blank__drop
     LDM 0x8229
     JA0 py__blank__close
     CLL py__blank__drop
@@ -739,7 +719,6 @@ py__blank__close:
 py__blank__drop:
     LDI 0
     STM 0x8228
-    STM 0x822A
     STM 0x8229
     STM 0x8224
     STM 0x8231
