@@ -37,7 +37,8 @@ void keyboard_push_cpu(CPU *cpu) {
             char_ = KEYBOARD_ASCII_ENTER; // normalize CR to LF
         }
         if ((KEYBOARD_ASCII_LO <= char_ && char_ <= KEYBOARD_ASCII_HI) ||
-            char_ == KEYBOARD_ASCII_BS || char_ == KEYBOARD_ASCII_ENTER) {
+            char_ == KEYBOARD_ASCII_BS || char_ == KEYBOARD_ASCII_ENTER ||
+            char_ == KEYBOARD_ASCII_TAB) {
             cpu->R[REG_ID_KEYBOARD_CHAR] = char_;
         } else {
             cpu->R[REG_ID_KEYBOARD_CHAR] = ' ';

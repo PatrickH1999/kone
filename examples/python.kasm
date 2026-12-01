@@ -59,6 +59,7 @@
 //     0x822B - 0x822C the global names and the functions
 //     0x822D          the parameters of the 'def'
 //     0x822E - 0x822F the CPU stack pointer at the prompt
+//     0x8230          the spaces 'py__read_line' has left to type
 //     0x8231          the open 'for' loops
 //     0x8232 - 0x8235 the return address and the state of 'py__say'/'py__is'
 //     0x8236 - 0x8237 a name resolved: 0 global or 1 local, and its index
@@ -516,7 +517,8 @@ py__getc:
     RET
 
 // py__read_line: reads a line off the keyboard into 0x8100 and echoes it.
-// Backspace takes the last char back, down to the prompt, and ENTER ends it
+// Backspace takes the last char back, down to the prompt, TAB types 4 spaces
+// and ENTER ends it
 //     clobbers: R0, R1, R12 - R14
 py__read_line:
     LDI 0
@@ -536,6 +538,18 @@ py__read_line__test:
     LDI 246         // 256 - 10 -> ENTER
     ADD 0
     JA0 py__read_line__done
+    LDI 247         // 256 - 9 -> TAB, 4 spaces
+    ADD 0
+    JA1 py__read_line__one
+    LDI 32          // ' '
+    STR 0
+    LDI 4
+    JMP py__read_line__count
+py__read_line__one:
+    LDI 1
+py__read_line__count:
+    STM 0x8230
+py__read_line__put:
     LDM 0x8202
     STR 1
     LDI 176         // 256 - 80 -> the line is full
@@ -553,6 +567,12 @@ py__read_line__test:
     STM 0x8202
     LDR 0
     CLL disp_putc
+    LDM 0x8230
+    STR 1
+    LDI 255
+    ADD 1
+    STM 0x8230
+    JA1 py__read_line__put
     JMP py__read_line__key
 py__read_line__bs:
     LDM 0x8202
