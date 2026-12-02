@@ -153,6 +153,8 @@ bin/%.bin: examples/%.kasm $(KLIB_SRCS) $(KASM)
 bin/test_klib_%.bin: tests/klib/test_%.kasm $(KLIB_SRCS) $(KASM)
 	$(KASM) $(KASMFLAGS) -i $< -o $@
 
+bin/test_klib_euler.bin: examples/euler.kasm
+
 # $(shell mkdir) above runs once, before `debug` deletes both mid-run.
 obj bin:
 	mkdir -p $@

@@ -1,0 +1,33 @@
+// test_euler: runs the series of examples/euler.kasm through its 'euler__e'
+// and prints the result; the harness checks the row against
+// tests/klib/test_euler.expect, as the printed digits cannot be read back
+// from inside the vm.
+
+    JMP test
+
+.include "../../examples/euler.kasm"
+
+test:
+    CLL euler__e
+    CLL euler__c_to_a
+    CLL float32_write
+
+    LDI 65          // 'A'
+    CLL disp_putc
+    LDI 76          // 'L'
+    CLL disp_putc
+    LDI 76          // 'L'
+    CLL disp_putc
+    LDI 32          // ' '
+    CLL disp_putc
+    LDI 80          // 'P'
+    CLL disp_putc
+    LDI 65          // 'A'
+    CLL disp_putc
+    LDI 83          // 'S'
+    CLL disp_putc
+    LDI 83          // 'S'
+    CLL disp_putc
+
+test__halt:
+    JMP test__halt
