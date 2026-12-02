@@ -32,17 +32,14 @@ void keyboard_push_cpu(CPU *cpu) {
     if (__atomic_load_n(&cpu->R[REG_ID_KEYBOARD_SET], __ATOMIC_ACQUIRE) != 0)
         return;
     int char_ = keyboard_get_char();
-    if (char_ != -1) {
-        if (char_ == 13) {
-            char_ = KEYBOARD_ASCII_ENTER; // normalize CR to LF
-        }
-        if ((KEYBOARD_ASCII_LO <= char_ && char_ <= KEYBOARD_ASCII_HI) ||
-            char_ == KEYBOARD_ASCII_BS || char_ == KEYBOARD_ASCII_ENTER ||
-            char_ == KEYBOARD_ASCII_TAB) {
-            cpu->R[REG_ID_KEYBOARD_CHAR] = char_;
-        } else {
-            cpu->R[REG_ID_KEYBOARD_CHAR] = ' ';
-        }
-        __atomic_store_n(&cpu->R[REG_ID_KEYBOARD_SET], 1, __ATOMIC_RELEASE);
-    }
+    if (char_ == -1) return;
+    if (char_ == 13) char_ = KEYBOARD_ASCII_ENTER; // normalize CR to LF
+    // Other control bytes (ESC, ^A, ...) are dropped, so the program never
+    // mistakes them for a typed char.
+    if (!(KEYBOARD_ASCII_LO <= char_ && char_ <= KEYBOARD_ASCII_HI) &&
+        char_ != KEYBOARD_ASCII_BS && char_ != KEYBOARD_ASCII_ENTER &&
+        char_ != KEYBOARD_ASCII_TAB)
+        return;
+    cpu->R[REG_ID_KEYBOARD_CHAR] = char_;
+    __atomic_store_n(&cpu->R[REG_ID_KEYBOARD_SET], 1, __ATOMIC_RELEASE);
 }

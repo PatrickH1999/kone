@@ -268,7 +268,8 @@ static void bytes_push(ByteBuf *b, uint8_t x) {
     b->data[b->len++] = x;
 }
 
-// The line that defines label name first; only for the error message.
+// The line that defines label name first. Only called on error, so the O(n)
+// rescan is acceptable.
 static const SourceLine *label_site(const LineList *lines, const char *name) {
     const size_t n = strlen(name);
     for (size_t i = 0; i < lines->len; i++) {
@@ -428,7 +429,9 @@ uint8_t *assemble_file(const char *input_path, const SymTab *constants,
         free(scratch);
     }
 
-    // Pass 2: emit machine code now that all labels are known.
+    // Pass 2: emit machine code now that all labels are known. Lines are
+    // tokenized again rather than cached from pass 1: python.kasm assembles
+    // in ~10 ms all told, so a cache is not worth its code.
     ByteBuf out;
     bytes_init(&out);
     for (size_t i = 0; i < lines.len; i++) {

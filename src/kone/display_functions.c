@@ -47,7 +47,7 @@ void display_push_char(Display *display, const char char_) {
                 DP16 = (display->DRP * DISP_NCOLS) + j;
                 display->DM[DP16] = 0;
             }
-        } else { // Case: Last row (and last column)
+        } else { // Last cell: wrap to the top and clear; there is no scroll.
             display->DCP = 0;
             display->DRP = 0;
             memset(display->DM, 0, sizeof(display->DM));

@@ -9,6 +9,22 @@
 // The release store in STR and the acquire load in LDR order the device
 // handshake (R16-R19) against the display and keyboard processes; on x86
 // both are plain moves.
+//
+// msg is NULL unless -v2; the if (msg) guards are what make that work.
+
+static inline uint16_t sp_read(const CPU *cpu) {
+    const uint8_t SP8[2] = {*(cpu->SP[0]), *(cpu->SP[1])};
+    uint16_t SP16;
+    addr_convert_8_to_16(&SP16, SP8);
+    return SP16;
+}
+
+static inline void sp_write(const CPU *cpu, const uint16_t SP16) {
+    uint8_t SP8[2];
+    addr_convert_16_to_8(SP8, SP16);
+    *(cpu->SP[0]) = SP8[0];
+    *(cpu->SP[1]) = SP8[1];
+}
 
 void alu_not(const CPU *cpu, char *msg, const size_t msg_size) {
     *cpu->I = *cpu->A;
@@ -41,43 +57,29 @@ void alu_brr(const CPU *cpu, char *msg, const size_t msg_size) {
 }
 
 void alu_psh(CPU *cpu, char *msg, const size_t msg_size) {
-    uint8_t SP8[2] = {*(cpu->SP[0]), *(cpu->SP[1])};
-    uint16_t SP16;
-    addr_convert_8_to_16(&SP16, SP8);
-    SP16--;
+    const uint16_t SP16 = sp_read(cpu) - 1;
     cpu->M[SP16] = *cpu->A;
-    addr_convert_16_to_8(SP8, SP16);
-    *(cpu->SP[0]) = SP8[0];
-    *(cpu->SP[1]) = SP8[1];
+    sp_write(cpu, SP16);
     if (msg) snprintf(msg, msg_size, "PSH");
 }
 
 void alu_pop(CPU *cpu, char *msg, const size_t msg_size) {
-    uint8_t SP8[2] = {*(cpu->SP[0]), *(cpu->SP[1])};
-    uint16_t SP16;
-    addr_convert_8_to_16(&SP16, SP8);
+    const uint16_t SP16 = sp_read(cpu);
     *cpu->A = cpu->M[SP16];
     cpu->M[SP16] = 0;
-    SP16++;
-    addr_convert_16_to_8(SP8, SP16);
-    *(cpu->SP[0]) = SP8[0];
-    *(cpu->SP[1]) = SP8[1];
+    sp_write(cpu, SP16 + 1);
     if (msg) snprintf(msg, msg_size, "POP");
 }
 
 void alu_ret(CPU *cpu, char *msg, const size_t msg_size) {
-    uint8_t SP8[2] = {*(cpu->SP[0]), *(cpu->SP[1])};
-    uint16_t SP16;
-    addr_convert_8_to_16(&SP16, SP8);
+    uint16_t SP16 = sp_read(cpu);
     *(cpu->PC[1]) = cpu->M[SP16];
     cpu->M[SP16] = 0;
     SP16++;
     *(cpu->PC[0]) = cpu->M[SP16];
     cpu->M[SP16] = 0;
     SP16++;
-    addr_convert_16_to_8(SP8, SP16);
-    *(cpu->SP[0]) = SP8[0];
-    *(cpu->SP[1]) = SP8[1];
+    sp_write(cpu, SP16);
     if (msg) snprintf(msg, msg_size, "RET");
 }
 
@@ -203,16 +205,12 @@ void alu_ja1(const CPU *cpu, char *msg, const size_t msg_size) {
 }
 
 void alu_cll(CPU *cpu, char *msg, const size_t msg_size) {
-    uint8_t SP8[2] = {*(cpu->SP[0]), *(cpu->SP[1])};
-    uint16_t SP16;
-    addr_convert_8_to_16(&SP16, SP8);
+    uint16_t SP16 = sp_read(cpu);
     SP16--;
     cpu->M[SP16] = *cpu->PC[0];
     SP16--;
     cpu->M[SP16] = *cpu->PC[1];
-    addr_convert_16_to_8(SP8, SP16);
-    *(cpu->SP[0]) = SP8[0];
-    *(cpu->SP[1]) = SP8[1];
+    sp_write(cpu, SP16);
     *(cpu->PC[0]) = *(cpu->IR[1]);
     *(cpu->PC[1]) = *(cpu->IR[2]);
     if (!msg) return;

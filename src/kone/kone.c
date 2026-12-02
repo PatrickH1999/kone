@@ -49,7 +49,6 @@ int main(int argc, char *argv[]) {
 
     pid_t cpu_pid = fork();
     if (cpu_pid == 0) {
-        cpu_init(cpu);
         char *const msg = args.v > 1 ? cpu_msg : NULL; // only -v2 shows it
         while (1) { // a kone program never halts on its own
             cpu_fetch(cpu, &args);
@@ -93,8 +92,15 @@ int main(int argc, char *argv[]) {
         exit(0);
     }
 
-    waitpid(display_pid, NULL, 0);
-    waitpid(keyboard_pid, NULL, 0);
-    waitpid(cpu_pid, NULL, 0);
-    return 0;
+    // When one child ends (the cpu on a bad opcode), stop the others. SIGINT
+    // runs their handlers, which restore the terminal.
+    int status = 0;
+    const pid_t first = wait(&status);
+    const pid_t pids[] = {cpu_pid, display_pid, keyboard_pid};
+    for (int i = 0; i < 3; i++) {
+        if (pids[i] == first) continue;
+        kill(pids[i], SIGINT);
+        waitpid(pids[i], NULL, 0);
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : EXIT_FAILURE;
 }

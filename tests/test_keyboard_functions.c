@@ -37,7 +37,7 @@ int main() {
     RUN_TEST(test_keyboard_get_char_reads_available_byte);
     RUN_TEST(test_keyboard_get_char_returns_neg1_when_no_input);
     RUN_TEST(test_keyboard_push_cpu_sets_char_in_range);
-    RUN_TEST(test_keyboard_push_cpu_replaces_out_of_range_char);
+    RUN_TEST(test_keyboard_push_cpu_drops_out_of_range_char);
     RUN_TEST(test_keyboard_push_cpu_passes_backspace_through);
     RUN_TEST(test_keyboard_push_cpu_passes_enter_through);
     RUN_TEST(test_keyboard_push_cpu_normalizes_cr_to_enter);
@@ -68,12 +68,12 @@ void test_keyboard_push_cpu_sets_char_in_range() {
     assert(cpu.R[REG_ID_KEYBOARD_SET] == 1);
 }
 
-void test_keyboard_push_cpu_replaces_out_of_range_char() {
+void test_keyboard_push_cpu_drops_out_of_range_char() {
     setup();
     feed_stdin_byte(0x01); // below KEYBOARD_ASCII_LO
     keyboard_push_cpu(&cpu);
-    assert(cpu.R[REG_ID_KEYBOARD_CHAR] == ' ');
-    assert(cpu.R[REG_ID_KEYBOARD_SET] == 1);
+    assert(cpu.R[REG_ID_KEYBOARD_CHAR] == 0);
+    assert(cpu.R[REG_ID_KEYBOARD_SET] == 0);
 }
 
 void test_keyboard_push_cpu_passes_backspace_through() {

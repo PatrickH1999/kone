@@ -53,12 +53,9 @@ int cpu_boot_file(CPU *cpu, const char *path) {
     FILE *const f = fopen(path, "rb");
     if (!f) return -1;
 
-    const size_t n = fread(cpu->M, 1, MEM_SIZE, f);
+    // The rest of M stays as cpu_reset left it: zero.
+    (void)fread(cpu->M, 1, MEM_SIZE, f);
     fclose(f);
-
-    for (size_t i = n; i < MEM_SIZE; ++i)
-        cpu->M[i] = 0;
-
     return 0;
 }
 
@@ -193,17 +190,9 @@ void cpu_print_state(const CPU *cpu) {
     const int regs_per_row = 3;
     for (int reg_id = 0; reg_id < n; reg_id++) {
         const int mod = reg_id % regs_per_row;
-        const char *prefix, *suffix;
-        if (mod == 0) {
-            prefix = "\t\t";
-            suffix = (reg_id < (n - 1)) ? "" : "\n";
-        } else if (0 < mod && mod < (regs_per_row - 1)) {
-            prefix = "\t";
-            suffix = (reg_id < (n - 1)) ? "" : "\n";
-        } else if (mod == (regs_per_row - 1)) {
-            prefix = "\t";
-            suffix = "\n";
-        }
+        const char *prefix = mod == 0 ? "\t\t" : "\t";
+        const char *suffix =
+            (mod == regs_per_row - 1 || reg_id == n - 1) ? "\n" : "";
         printf("%sR%2d: %3d%s", prefix, reg_id, cpu->R[reg_id], suffix);
     }
     const uint8_t SP8[2] = {*(cpu->SP[0]), *(cpu->SP[1])};
