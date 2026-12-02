@@ -1,5 +1,10 @@
 #include "args.h"
 
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
+#include <string.h>
+
 static struct option long_options[] = {
     {"bootfile", required_argument, NULL, 'b'},
     {"clockspeed", required_argument, NULL, 't'},
@@ -49,6 +54,24 @@ void print_help(char *argv[]) {
     exit(EXIT_SUCCESS);
 }
 
+// A plain decimal number up to max: no sign, no spaces, no trailing text.
+static int parse_number(const char *s, const unsigned long max,
+                        unsigned long *out) {
+    if (!isdigit((unsigned char)s[0])) return 0;
+    char *end;
+    errno = 0;
+    const unsigned long value = strtoul(s, &end, 10);
+    if (*end != '\0' || errno || value > max) return 0;
+    *out = value;
+    return 1;
+}
+
+static void invalid_value(char *argv[], const char opt, const char *value) {
+    fprintf(stderr, "%s: invalid value '%s' for -%c\n", basename(argv[0]),
+            value, opt);
+    print_usage(argv);
+}
+
 void parse_args(Args *args, const int argc, char *argv[]) {
     args->bootfile = NULL;
     args->cycle_sleep = 0; // [us]; 0 = run as fast as possible
@@ -66,37 +89,37 @@ void parse_args(Args *args, const int argc, char *argv[]) {
         case 'l':
             args->log = 1;
             break;
-        case 't':
-            args->cycle_sleep = strtoul(optarg, NULL, 10);
+        case 't': {
+            unsigned long usec;
+            if (!parse_number(optarg, UINT_MAX, &usec))
+                invalid_value(argv, 't', optarg);
+            args->cycle_sleep = (unsigned int)usec;
             break;
+        }
         case 'v':
             if (optarg != NULL) {
-                char *endptr;
-                unsigned long level = strtoul(optarg, &endptr, 10);
-                if (*endptr == '\0') {
+                unsigned long level;
+                if (optarg[strspn(optarg, "v")] == '\0') {
+                    // stacked short flags folded into optarg by getopt_long,
+                    // e.g. -vvv is parsed as opt='v' with optarg="vv"
+                    args->v += 1 + (int)strlen(optarg);
+                } else if (parse_number(optarg, 3, &level)) {
                     // explicit level attached directly, e.g. --verbose=2 or
                     // -v2
                     args->v = (int)level;
                 } else {
-                    // stacked short flags folded into optarg by getopt_long,
-                    // e.g. -vvv is parsed as opt='v' with optarg="vv"
-                    args->v++;
-                    for (const char *p = optarg; *p != '\0'; p++) {
-                        if (*p == 'v') args->v++;
-                    }
+                    invalid_value(argv, 'v', optarg);
                 }
-            } else if (optind < argc && argv[optind][0] != '-') {
+            } else if (optind < argc &&
+                       isdigit((unsigned char)argv[optind][0])) {
                 // getopt_long only attaches optional arguments directly
                 // (-v2, --verbose=2); check for a space-separated level too
                 // (-v 2, --verbose 2) by peeking at the next argument.
-                char *endptr;
-                unsigned long level = strtoul(argv[optind], &endptr, 10);
-                if (*endptr == '\0' && argv[optind][0] != '\0') {
-                    args->v = (int)level;
-                    optind++;
-                } else {
-                    args->v++;
-                }
+                unsigned long level;
+                if (!parse_number(argv[optind], 3, &level))
+                    invalid_value(argv, 'v', argv[optind]);
+                args->v = (int)level;
+                optind++;
             } else {
                 args->v++;
             }
@@ -108,6 +131,6 @@ void parse_args(Args *args, const int argc, char *argv[]) {
             print_usage(argv);
         }
     }
-    if (args->v > 3) args->v = 3;
+    if (args->v > 3) args->v = 3; // -vvvv and up
     if (found < 1) print_usage(argv);
 }

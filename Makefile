@@ -202,7 +202,7 @@ test-klib: $(KLIB_TEST_BINS) $(TARGET)
 		kill $$pid > /dev/null 2>&1; \
 		wait $$pid 2>/dev/null; \
 		pkill -f "$(TARGET) -b $$t" > /dev/null 2>&1; \
-		a='BEGIN{RS="\033\\[3J"}{p=c;c=$$0}END{printf "%s",p}'; \
+		a='BEGIN{RS="\033\\[3J"}{p=c;c=$$0}END{n=gsub(/\n/,"&",c);m=gsub(/\n/,"&",p);printf "%s",n>=m?c:p}'; \
 		awk "$$a" $$out | sed 's/\x1b\[[0-9;]*[A-Za-z]//g; s/[[:space:]]*$$//' \
 			> $$out.frame; \
 		grep -aoE '(PASS|FAIL):[a-z0-9_]+' $$out | awk '!seen[$$0]++' | \
@@ -241,7 +241,7 @@ test-klib: $(KLIB_TEST_BINS) $(TARGET)
 	group=klib; \
 	$(TEST_SUMMARY)
 
-# A case takes as long as typing it at 20 keys a second, so a few seconds each.
+# A case waits out each line's run, so a few seconds each.
 test-python: bin/python.bin $(TARGET)
 	@$(TEST_COLORS); \
 	trap 'pkill -f "$(TARGET) -b bin/python[.]bin" > /dev/null 2>&1' \

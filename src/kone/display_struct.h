@@ -15,10 +15,12 @@ static_assert(DISP_NROWS >= 1 && DISP_NROWS <= 256, "DISP_NROWS out of range");
 static_assert(DISP_NCOLS * DISP_NROWS < 65536 - 256,
               "the display block leaves no room for the stack");
 
-typedef struct {
+typedef struct Display {
     uint8_t DM[DISP_NROWS * DISP_NCOLS]; // display memory
     uint8_t DRP;                         // display row pointer
     uint8_t DCP;                         // display column pointer
+    uint8_t wrap;     // last cell written; the next char clears the screen
+    uint32_t version; // bumped on every change, so unchanged frames are skipped
 } Display;
 
 #endif

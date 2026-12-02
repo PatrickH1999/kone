@@ -44,7 +44,7 @@ static void expect_error(const char *path, const char *want) {
 int main() {
     assert(mkdtemp(tmpdir) != NULL);
 
-    TEST_MODULE_BEGIN("kasm", 16);
+    TEST_MODULE_BEGIN("kasm", 18);
     RUN_TEST(test_isa_lookup_known_mnemonic);
     RUN_TEST(test_isa_lookup_unknown_mnemonic);
     RUN_TEST(test_isa_arg_max);
@@ -60,8 +60,10 @@ int main() {
     RUN_TEST(test_assemble_duplicate_label_fails);
     RUN_TEST(test_assemble_numeric_label_fails);
     RUN_TEST(test_assemble_circular_include_fails);
+    RUN_TEST(test_assemble_include_once);
+    RUN_TEST(test_assemble_glued_comment);
     RUN_TEST(test_assemble_malformed_number_fails);
-    TEST_MODULE_END("kasm", 16);
+    TEST_MODULE_END("kasm", 18);
 
     rmdir(tmpdir);
     return TEST_EXIT_CODE;
@@ -257,5 +259,41 @@ void test_assemble_malformed_number_fails() {
     expect_error(path, "badnum.kasm:1: error: operand '0x0x5'");
     write_file(path, "NOP\nLDI +5\n");
     expect_error(path, "badnum.kasm:2: error: operand '+5'");
+    remove(path);
+}
+
+// A file two others share is assembled once, so its labels are not defined
+// twice.
+void test_assemble_include_once() {
+    char lib[PATH_MAX], mid[PATH_MAX], top[PATH_MAX];
+    tmp_path(lib, sizeof lib, "once_lib.kasm");
+    tmp_path(mid, sizeof mid, "once_mid.kasm");
+    tmp_path(top, sizeof top, "once_top.kasm");
+    write_file(lib, "lib: LDI 7\n");
+    write_file(mid, ".include \"once_lib.kasm\"\nNOP\n");
+    write_file(top, ".include \"once_lib.kasm\"\n.include \"once_mid.kasm\"\n");
+
+    size_t len;
+    uint8_t *code = assemble_file(top, &no_constants, &len);
+    uint8_t expected[] = {0x40, 0x07, 0x00};
+    assert(len == sizeof expected);
+    assert(memcmp(code, expected, len) == 0);
+    free(code);
+    remove(lib);
+    remove(mid);
+    remove(top);
+}
+
+void test_assemble_glued_comment() {
+    char path[PATH_MAX];
+    tmp_path(path, sizeof path, "glued.kasm");
+    write_file(path, "start:// entry\nLDI 5// note\nNOP//\n// whole line\n");
+
+    size_t len;
+    uint8_t *code = assemble_file(path, &no_constants, &len);
+    uint8_t expected[] = {0x40, 0x05, 0x00};
+    assert(len == sizeof expected);
+    assert(memcmp(code, expected, len) == 0);
+    free(code);
     remove(path);
 }

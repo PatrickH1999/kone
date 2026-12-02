@@ -3,12 +3,13 @@
 int main() {
     CPU cpu;
 
-    TEST_MODULE_BEGIN("cpu_functions", 4);
+    TEST_MODULE_BEGIN("cpu_functions", 5);
     RUN_TEST(test_cpu_init, &cpu);
     RUN_TEST(test_cpu_reset, &cpu);
     RUN_TEST(test_cpu_get_flag, &cpu);
     RUN_TEST(test_cpu_set_flag, &cpu);
-    TEST_MODULE_END("cpu_functions", 4);
+    RUN_TEST(test_cpu_boot_file_size, &cpu);
+    TEST_MODULE_END("cpu_functions", 5);
     return TEST_EXIT_CODE;
 }
 
@@ -87,4 +88,25 @@ void test_cpu_set_flag(CPU *cpu) {
     for (int i = 0; i < 8; i++)
         cpu_set_flag(cpu, i, 0);
     assert(*cpu->F == 0x00);
+}
+
+// A file of exactly MEM_SIZE bytes loads; one byte more is refused.
+void test_cpu_boot_file_size(CPU *cpu) {
+    cpu_init(cpu);
+    cpu_reset(cpu);
+    char path[] = "/tmp/kone_boot_XXXXXX";
+    const int fd = mkstemp(path);
+    assert(fd >= 0);
+    FILE *f = fdopen(fd, "wb");
+    for (int i = 0; i < MEM_SIZE; i++)
+        fputc(0x42, f);
+    fflush(f);
+    assert(cpu_boot_file(cpu, path) == 0);
+    assert(cpu->M[MEM_SIZE - 1] == 0x42);
+    fputc(0, f);
+    fclose(f);
+    errno = 0;
+    assert(cpu_boot_file(cpu, path) == -1 && errno == EFBIG);
+    remove(path);
+    assert(cpu_boot_file(cpu, path) == -1 && errno == ENOENT);
 }

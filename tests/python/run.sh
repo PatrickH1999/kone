@@ -3,8 +3,7 @@
 # it ends on, trailing blanks and empty rows dropped.
 #     usage: run.sh KONE PYTHON_BIN CASE
 #
-# The VM reads 20 keys a second and the REPL stops a run at any key, so each
-# line waits until its keys are read and its run is done. The display starts
+# The REPL stops a run at any key, so each line waits until its run is done. The display starts
 # over once its last row is full, so a case has to fit on one screen.
 
 kone=$1
@@ -29,8 +28,10 @@ pkill -P $pid > /dev/null 2>&1
 kill $pid > /dev/null 2>&1
 wait $pid 2> /dev/null
 
-awk 'BEGIN { RS = "\033\\[3J" } { p = c; c = $0 } END { printf "%s", p }' \
-    "$tmp/out" |
+# The last frame, unless the kill cut it short: then the one before.
+awk 'BEGIN { RS = "\033\\[3J" } { p = c; c = $0 }
+     END { n = gsub(/\n/, "&", c); m = gsub(/\n/, "&", p)
+           printf "%s", n >= m ? c : p }' "$tmp/out" |
     sed 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/[[:space:]]*$//' |
     awk 'NF { while (n) { print ""; n-- } print; next } { n++ }'
 

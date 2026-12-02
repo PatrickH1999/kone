@@ -93,22 +93,28 @@ static void lines_push(LineList *l, const char *text, const char *file,
     l->len++;
 }
 
-// Splits buf on whitespace into tok[], stopping at a "//" comment. Mutates
-// buf in place; tok[] entries alias into it.
+static int is_comment(const char *p) {
+    return p[0] == '/' && p[1] == '/';
+}
+
+// Splits buf on whitespace into tok[], stopping at a "//" comment, also one
+// glued to a token (LDI 5// note). Mutates buf in place; tok[] entries alias
+// into it.
 static int tokenize(char *buf, char *tok[MAX_TOKENS]) {
     int n = 0;
     char *p = buf;
     while (*p) {
         while (*p && isspace((unsigned char)*p))
             p++;
-        if (!*p) break;
+        if (!*p || is_comment(p)) break;
         char *start = p;
-        while (*p && !isspace((unsigned char)*p))
+        while (*p && !isspace((unsigned char)*p) && !is_comment(p))
             p++;
+        const int comment = *p == '/';
         if (*p) *p++ = '\0';
-        if (start[0] == '/' && start[1] == '/') break; // comment starts here
         if (n < MAX_TOKENS) tok[n] = start;
         n++;
+        if (comment) break;
     }
     return n;
 }
@@ -156,6 +162,8 @@ int assembler_define(SymTab *constants, const char *def) {
 typedef struct {
     char *paths[MAX_INCLUDE_DEPTH]; // canonical paths of the include chain
     int depth;
+    char **loaded; // canonical paths of every file loaded so far
+    size_t nloaded;
 } IncludeStack;
 
 // from_file/from_line name the .include that asked for path, NULL at the top.
@@ -205,14 +213,26 @@ static void load_source(const char *path, const char *from_file, int from_line,
         DIE_FROM(from_file, from_line, "cannot open '%s': %s", path,
                  strerror(errno));
 
-    // realpath() is only for canonicalizing paths in circular-include
-    // detection; fall back to the raw path if it fails (e.g. FUSE mounts).
+    // realpath() is only for canonicalizing paths in circular-include and
+    // include-once detection; fall back to the raw path if it fails (e.g.
+    // FUSE mounts).
     char canon[PATH_MAX];
     const char *canon_path = realpath(path, canon) ? canon : path;
 
     for (int i = 0; i < stack->depth; i++)
         if (strcmp(stack->paths[i], canon_path) == 0)
             DIE_FROM(from_file, from_line, "circular include of '%s'", path);
+
+    // Include once: a file that two others share is assembled only once.
+    for (size_t i = 0; i < stack->nloaded; i++)
+        if (strcmp(stack->loaded[i], canon_path) == 0) {
+            fclose(f);
+            return;
+        }
+    stack->loaded =
+        realloc(stack->loaded, (stack->nloaded + 1) * sizeof *stack->loaded);
+    if (!stack->loaded) die("out of memory");
+    stack->loaded[stack->nloaded++] = xstrdup(canon_path);
 
     if (stack->depth >= MAX_INCLUDE_DEPTH)
         DIE_FROM(from_file, from_line, "include nesting too deep (limit %d)",
@@ -403,6 +423,9 @@ uint8_t *assemble_file(const char *input_path, const SymTab *constants,
     lines_init(&lines);
     IncludeStack stack = {.depth = 0};
     load_source(input_path, NULL, 0, &lines, &stack);
+    for (size_t i = 0; i < stack.nloaded; i++)
+        free(stack.loaded[i]);
+    free(stack.loaded);
 
     SymTab symbols;
     symtab_init(&symbols);

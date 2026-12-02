@@ -1,10 +1,16 @@
 #include "display_functions.h"
 
 void display_reset(Display *display) {
-    memset(display->DM, 0, sizeof(display->DM));
+    memset(display, 0, sizeof(*display));
+}
 
-    display->DRP = 0;
-    display->DCP = 0;
+uint32_t display_version(const Display *display) {
+    return __atomic_load_n(&display->version, __ATOMIC_ACQUIRE);
+}
+
+// Release: a reader that sees the new version also sees the cells behind it.
+static void display_changed(Display *display) {
+    __atomic_add_fetch(&display->version, 1, __ATOMIC_RELEASE);
 }
 
 void display_print(const Display *display) {
@@ -27,13 +33,24 @@ void display_push_char(Display *display, const char char_) {
     // clears it. It stops at the start of a row: the row above has already
     // scrolled past, so there is nothing left there to erase.
     if (char_ == DISP_ASCII_BS) {
-        if (display->DCP > 0) {
+        if (display->wrap) { // the cursor still sits on the last cell
+            display->wrap = 0;
+            display->DM[DISP_NROWS * DISP_NCOLS - 1] = 0;
+            display_changed(display);
+        } else if (display->DCP > 0) {
             (display->DCP)--;
             display->DM[(display->DRP * DISP_NCOLS) + display->DCP] = 0;
+            display_changed(display);
         }
         return;
     }
 
+    if (display->wrap) { // there is no scrolling: start over at the top
+        display->wrap = 0;
+        display->DRP = 0;
+        display->DCP = 0;
+        memset(display->DM, 0, sizeof(display->DM));
+    }
     uint16_t DP16 = (display->DRP * DISP_NCOLS) + display->DCP;
     display->DM[DP16] = char_;
     if (display->DCP < (DISP_NCOLS - 1)) {
@@ -47,12 +64,11 @@ void display_push_char(Display *display, const char char_) {
                 DP16 = (display->DRP * DISP_NCOLS) + j;
                 display->DM[DP16] = 0;
             }
-        } else { // Last cell: wrap to the top and clear; there is no scroll.
-            display->DCP = 0;
-            display->DRP = 0;
-            memset(display->DM, 0, sizeof(display->DM));
+        } else { // Last cell: keep it shown until the next char clears
+            display->wrap = 1;
         }
     }
+    display_changed(display);
 }
 
 // Acquire/release pair with the cpu's STR/LDR, so R19 is read after the set

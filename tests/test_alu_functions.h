@@ -5,6 +5,7 @@
 
 #include "../src/kone/alu_functions.h"
 #include "../src/kone/cpu_functions.h"
+#include "../src/kone/display_functions.h"
 #include "../src/kone/utility.h"
 #include "test_common.h"
 
@@ -15,6 +16,7 @@ void test_alu_brl(CPU *cpu);
 void test_alu_brr(CPU *cpu);
 void test_alu_ldi(CPU *cpu);
 void test_alu_ldr_str(CPU *cpu);
+void test_alu_str_pushes_to_display(CPU *cpu);
 void test_alu_orr(CPU *cpu);
 void test_alu_and(CPU *cpu);
 void test_alu_xor(CPU *cpu);

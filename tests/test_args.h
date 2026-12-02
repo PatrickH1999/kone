@@ -12,3 +12,4 @@ void test_args_verbose_stacked();
 void test_args_verbose_explicit();
 void test_args_verbose_clamped();
 void test_args_missing_bootfile_exits();
+void test_args_invalid_values_exit();

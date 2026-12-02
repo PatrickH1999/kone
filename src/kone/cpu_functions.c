@@ -1,6 +1,7 @@
 #include "cpu_functions.h"
 
 #include <assert.h>
+#include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,6 +28,8 @@ void cpu_init(CPU *cpu) {
     // Program counter (PC):
     cpu->PC[0] = &cpu->R[30];
     cpu->PC[1] = &cpu->R[31];
+
+    cpu->display = NULL;
 }
 
 void cpu_reset(CPU *cpu) {
@@ -49,13 +52,22 @@ void cpu_reset(CPU *cpu) {
     *(cpu->PC[1]) = PC8[1];
 }
 
+// Returns 0, or -1 with errno set: EFBIG when the file does not fit in M.
+// The rest of M stays as cpu_reset left it: zero.
 int cpu_boot_file(CPU *cpu, const char *path) {
     FILE *const f = fopen(path, "rb");
     if (!f) return -1;
 
-    // The rest of M stays as cpu_reset left it: zero.
+    errno = 0;
     (void)fread(cpu->M, 1, MEM_SIZE, f);
+    int err = 0;
+    if (!ferror(f) && fgetc(f) != EOF) err = EFBIG;
+    if (ferror(f)) err = errno ? errno : EIO;
     fclose(f);
+    if (err) {
+        errno = err;
+        return -1;
+    }
     return 0;
 }
 
@@ -78,8 +90,9 @@ void cpu_fetch(CPU *cpu, const Args *args) {
     addr_convert_16_to_8(*cpu->PC, PC16);
 }
 
-// msg may be NULL: the text is only shown from -v2 up.
-void cpu_decode_exec(CPU *cpu, char *msg, const size_t msg_size) {
+// msg may be NULL: the text is only shown from -v2 up. Returns -1 on an
+// invalid opcode, which is left in IR[0], and 0 otherwise.
+int cpu_decode_exec(CPU *cpu, char *msg, const size_t msg_size) {
     uint8_t opcode = *cpu->IR[0];
     const int opcode_flag_pos = get_pos_first_1_in_byte(opcode);
     if (opcode_flag_pos == OC_FLAG_POS_R) opcode = opcode & 0b11110000;
@@ -158,10 +171,9 @@ void cpu_decode_exec(CPU *cpu, char *msg, const size_t msg_size) {
         alu_cll(cpu, msg, msg_size);
         break;
     default:
-        fprintf(stderr, "Error: invalid opcode %u\n", opcode);
-        exit(EXIT_FAILURE);
-        break;
+        return -1;
     }
+    return 0;
 }
 
 uint8_t cpu_get_flag(const CPU *cpu, const uint8_t flag_pos) {
@@ -182,7 +194,7 @@ void cpu_print_count(const CPU *cpu) {
     const uint8_t PC8[2] = {*(cpu->PC[0]), *(cpu->PC[1])};
     uint16_t PC16;
     addr_convert_8_to_16(&PC16, PC8);
-    printf("\n\n[ %" PRIu32 " : %u ]\n", cpu->cycle, PC16);
+    printf("\n\n[ %" PRIu64 " : %u ]\n", cpu->cycle, PC16);
 }
 
 void cpu_print_state(const CPU *cpu) {

@@ -33,7 +33,7 @@ static void feed_stdin_empty() {
 int main() {
     stdin_backup = dup(STDIN_FILENO);
 
-    TEST_MODULE_BEGIN("keyboard_functions", 9);
+    TEST_MODULE_BEGIN("keyboard_functions", 10);
     RUN_TEST(test_keyboard_get_char_reads_available_byte);
     RUN_TEST(test_keyboard_get_char_returns_neg1_when_no_input);
     RUN_TEST(test_keyboard_push_cpu_sets_char_in_range);
@@ -43,7 +43,8 @@ int main() {
     RUN_TEST(test_keyboard_push_cpu_normalizes_cr_to_enter);
     RUN_TEST(test_keyboard_push_cpu_no_input_leaves_registers_unset);
     RUN_TEST(test_keyboard_push_cpu_waits_for_acknowledge);
-    TEST_MODULE_END("keyboard_functions", 9);
+    RUN_TEST(test_keyboard_wait_returns_on_input_and_end);
+    TEST_MODULE_END("keyboard_functions", 10);
 
     dup2(stdin_backup, STDIN_FILENO);
     close(stdin_backup);
@@ -103,7 +104,7 @@ void test_keyboard_push_cpu_normalizes_cr_to_enter() {
 void test_keyboard_push_cpu_no_input_leaves_registers_unset() {
     setup();
     feed_stdin_empty();
-    keyboard_push_cpu(&cpu);
+    assert(keyboard_push_cpu(&cpu) == 0);
     assert(cpu.R[REG_ID_KEYBOARD_CHAR] == 0);
     assert(cpu.R[REG_ID_KEYBOARD_SET] == 0);
 }
@@ -119,4 +120,18 @@ void test_keyboard_push_cpu_waits_for_acknowledge() {
     keyboard_push_cpu(&cpu);
     assert(cpu.R[REG_ID_KEYBOARD_CHAR] == 'B');
     assert(cpu.R[REG_ID_KEYBOARD_SET] == 1);
+}
+
+// Both a pending byte and the end of input wake keyboard_wait; a blocked
+// test would hang, so it runs under alarm().
+void test_keyboard_wait_returns_on_input_and_end() {
+    setup();
+    alarm(2);
+    feed_stdin_byte('A');
+    keyboard_wait(&cpu);
+    assert(keyboard_push_cpu(&cpu) == 1);
+    cpu.R[REG_ID_KEYBOARD_SET] = 0; // the program acknowledges
+    keyboard_wait(&cpu);            // stdin has ended
+    assert(keyboard_push_cpu(&cpu) == 0);
+    alarm(0);
 }

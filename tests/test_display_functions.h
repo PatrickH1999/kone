@@ -12,6 +12,8 @@ void test_display_push_char_basic();
 void test_display_push_char_col_wrap();
 void test_display_push_char_row_wrap();
 void test_display_push_char_backspace();
+void test_display_push_char_backspace_after_wrap();
+void test_display_version_counts_changes();
 void test_display_fetch_set();
 void test_display_fetch_no_set();
 

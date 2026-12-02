@@ -17,5 +17,6 @@ void test_keyboard_push_cpu_passes_enter_through();
 void test_keyboard_push_cpu_normalizes_cr_to_enter();
 void test_keyboard_push_cpu_no_input_leaves_registers_unset();
 void test_keyboard_push_cpu_waits_for_acknowledge();
+void test_keyboard_wait_returns_on_input_and_end();
 
 #endif

@@ -17,6 +17,7 @@
 void keyboard_init();
 void keyboard_cleanup(int sig);
 int keyboard_get_char();
-void keyboard_push_cpu(CPU *cpu);
+void keyboard_wait(const CPU *cpu);
+int keyboard_push_cpu(CPU *cpu);
 
 #endif

@@ -36,7 +36,7 @@ static int parse_exit_status(char *argv[]) {
 }
 
 int main() {
-    TEST_MODULE_BEGIN("args", 8);
+    TEST_MODULE_BEGIN("args", 9);
     RUN_TEST(test_args_defaults);
     RUN_TEST(test_args_bootfile);
     RUN_TEST(test_args_clockspeed);
@@ -45,7 +45,8 @@ int main() {
     RUN_TEST(test_args_verbose_explicit);
     RUN_TEST(test_args_verbose_clamped);
     RUN_TEST(test_args_missing_bootfile_exits);
-    TEST_MODULE_END("args", 8);
+    RUN_TEST(test_args_invalid_values_exit);
+    TEST_MODULE_END("args", 9);
     return TEST_EXIT_CODE;
 }
 
@@ -107,8 +108,6 @@ void test_args_verbose_explicit() {
 void test_args_verbose_clamped() {
     char *stacked[] = {"kone", "-b", "boot.bin", "-vvvvv", NULL};
     assert(parse(stacked).v == 3);
-    char *explicit_level[] = {"kone", "-b", "boot.bin", "-v9", NULL};
-    assert(parse(explicit_level).v == 3);
 }
 
 void test_args_missing_bootfile_exits() {
@@ -120,4 +119,19 @@ void test_args_missing_bootfile_exits() {
     assert(parse_exit_status(unknown) == EXIT_FAILURE);
     char *help[] = {"kone", "-h", NULL};
     assert(parse_exit_status(help) == EXIT_SUCCESS);
+}
+
+void test_args_invalid_values_exit() {
+    char *cases[][6] = {
+        {"kone", "-b", "boot.bin", "-t", "abc", NULL},
+        {"kone", "-b", "boot.bin", "-t", "-5", NULL},
+        {"kone", "-b", "boot.bin", "-t", "10x", NULL},
+        {"kone", "-b", "boot.bin", "-t", "99999999999", NULL},
+        {"kone", "-b", "boot.bin", "-v9", NULL},
+        {"kone", "-b", "boot.bin", "-vx", NULL},
+        {"kone", "-b", "boot.bin", "--verbose=4", NULL},
+        {"kone", "-b", "boot.bin", "-v", "7", NULL},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
+        assert(parse_exit_status(cases[i]) == EXIT_FAILURE);
 }

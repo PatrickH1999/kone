@@ -3,7 +3,7 @@
 int main() {
     CPU cpu;
 
-    TEST_MODULE_BEGIN("alu_functions", 17);
+    TEST_MODULE_BEGIN("alu_functions", 18);
     RUN_TEST(test_alu_not, &cpu);
     RUN_TEST(test_alu_bsl, &cpu);
     RUN_TEST(test_alu_bsr, &cpu);
@@ -11,6 +11,7 @@ int main() {
     RUN_TEST(test_alu_brr, &cpu);
     RUN_TEST(test_alu_ldi, &cpu);
     RUN_TEST(test_alu_ldr_str, &cpu);
+    RUN_TEST(test_alu_str_pushes_to_display, &cpu);
     RUN_TEST(test_alu_orr, &cpu);
     RUN_TEST(test_alu_and, &cpu);
     RUN_TEST(test_alu_xor, &cpu);
@@ -21,7 +22,7 @@ int main() {
     RUN_TEST(test_alu_jc0_jc1, &cpu);
     RUN_TEST(test_alu_ja0_ja1, &cpu);
     RUN_TEST(test_alu_cll_ret, &cpu);
-    TEST_MODULE_END("alu_functions", 17);
+    TEST_MODULE_END("alu_functions", 18);
     return TEST_EXIT_CODE;
 }
 
@@ -108,6 +109,21 @@ void test_alu_ldr_str(CPU *cpu) {
     *cpu->A = 0;
     alu_ldr(cpu, msg, sizeof(msg));
     assert(*cpu->A == 99);
+}
+
+void test_alu_str_pushes_to_display(CPU *cpu) {
+    cpu_init(cpu);
+    cpu_reset(cpu);
+    Display display;
+    display_reset(&display);
+    cpu->display = &display;
+    char msg[CPU_MSG_SIZE];
+    cpu->R[REG_ID_DISP_CHAR] = 'H';
+    *cpu->A = 1;
+    *cpu->IR[1] = REG_ID_DISP_SET;
+    alu_str(cpu, msg, sizeof(msg));
+    assert(display.DM[0] == 'H');
+    assert(cpu->R[REG_ID_DISP_SET] == 0); // taken at once
 }
 
 void test_alu_orr(CPU *cpu) {

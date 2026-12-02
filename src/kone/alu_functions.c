@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "cpu_functions.h"
+#include "display_functions.h"
 #include "utility.h"
 
 // The release store in STR and the acquire load in LDR order the device
@@ -92,6 +93,10 @@ void alu_ldr(const CPU *cpu, char *msg, const size_t msg_size) {
 void alu_str(CPU *cpu, char *msg, const size_t msg_size) {
     const uint8_t reg_id = *cpu->IR[1] & 0b00011111;
     __atomic_store_n(&cpu->R[reg_id], *cpu->A, __ATOMIC_RELEASE);
+    // The display lives in shared memory, so the cpu takes the char over
+    // itself instead of waiting for the display process to poll R18.
+    if (reg_id == REG_ID_DISP_SET && cpu->display)
+        display_fetch(cpu, cpu->display);
     if (msg) snprintf(msg, msg_size, "STR %d", reg_id);
 }
 

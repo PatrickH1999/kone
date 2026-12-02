@@ -23,13 +23,9 @@ the [wiki](https://github.com/PatrickH1999/kone/wiki) instead.
   no lock, so a status line can mix two cycles. Cosmetic; the R16-R19
   handshake itself is ordered by acquire/release.
 
-- [ ] __Invalid opcode leaves kone hanging:__ the cpu process exits, but
-  `main()` waits on the display and keyboard, which loop forever; the error
-  went to stderr on the alternate screen and is gone once Ctrl-C restores it.
-
-- [ ] __Orphaned children:__ killing only the parent (`timeout`, `kill PID`)
-  leaves the three forks running, the cpu at 100 %; the klib test target works
-  around it with `pkill -P`.
+- [ ] __Orphaned children on macOS:__ killing only the parent (`timeout`,
+  `kill PID`) leaves the three forks running, the cpu at 100 %;
+  `PR_SET_PDEATHSIG` handles it on Linux only.
 
 - [ ] __`basic`: no immediate statements.__ Only `RUN`, `LIST` and `CLEAR` are
   accepted without a line number; `PRINT 2 + 2` at the prompt is a syntax

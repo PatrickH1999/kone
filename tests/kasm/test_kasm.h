@@ -33,6 +33,8 @@ void test_assemble_constant_operand();
 void test_assemble_duplicate_label_fails();
 void test_assemble_numeric_label_fails();
 void test_assemble_circular_include_fails();
+void test_assemble_include_once();
+void test_assemble_glued_comment();
 void test_assemble_malformed_number_fails();
 
 #endif

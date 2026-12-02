@@ -6,8 +6,10 @@
 #define REG_SIZE 32
 #define MEM_SIZE 65536
 
+struct Display;
+
 typedef struct {
-    uint32_t cycle; // cycle counter for debugging (not physical part of the
+    uint64_t cycle; // cycle counter for debugging (not physical part of the
                     // real CPU)
 
     uint8_t R[REG_SIZE]; // register
@@ -22,6 +24,8 @@ typedef struct {
     uint8_t *I; // input buffer
 
     uint8_t *SP[2]; // stack pointer
+
+    struct Display *display; // pushed to directly on STR 18; NULL: not attached
 } CPU;
 
 #endif
